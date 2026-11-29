@@ -41,6 +41,11 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: ["UIInterfaceOrientationPortrait", "UIInterfaceOrientationPortraitUpsideDown", "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"]
         GENERATE_INFOPLIST_FILE: true
         INFOPLIST_KEY_UILaunchScreen_Generation: true
+        # Answers App Store Connect's export-compliance question ("None of the
+        # algorithms mentioned above") so each build skips it. Veena's only
+        # encryption is Apple's own (URLSession HTTPS, WKWebView); the Rust
+        # engine links no TLS or crypto library. Revisit if that changes.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: false
         ENABLE_USER_SCRIPT_SANDBOXING: false
         # The Rust staticlib embeds ONNX Runtime C++; its C++ runtime deps
         # are not auto-linked by the Swift-only app target.
