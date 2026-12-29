@@ -55,7 +55,10 @@ struct DictateView: View {
 
             transcriptBox
 
-            if !isEditingCramped, let lastRecording, FileManager.default.fileExists(atPath: lastRecording.fileURL.path) {
+            // While it plays, its pause button stays.
+            if let lastRecording,
+               !isEditingCramped || environment.player.playingPath == lastRecording.fileURL.path,
+               FileManager.default.fileExists(atPath: lastRecording.fileURL.path) {
                 playbackPill(lastRecording)
             }
 
@@ -381,7 +384,14 @@ struct DictateView: View {
         if let editor = UITextView.focused {
             editor.deleteBackward()
         } else {
-            text.unicodeScalars.removeLast()
+            // An emoji goes as a whole, however many code points it takes; a
+            // written syllable goes sign by sign, as with any keyboard.
+            // Mirrors veena-android's backspaceLength.
+            if text.last?.isLetter == true {
+                text.unicodeScalars.removeLast()
+            } else {
+                text.removeLast()
+            }
             textRevision += 1
         }
     }

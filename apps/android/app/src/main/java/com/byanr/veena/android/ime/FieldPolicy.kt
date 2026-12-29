@@ -30,6 +30,37 @@ fun isSensitiveField(inputType: Int): Boolean {
  */
 fun showsLiveText(inputType: Int): Boolean = inputType != InputType.TYPE_NULL
 
+/** What tells one text field from another, as far as a keyboard is told. */
+data class FieldIdentity(
+    val packageName: String?,
+    val fieldId: Int,
+    val fieldName: String?,
+    val inputType: Int,
+    val hint: String?,
+) {
+    constructor(info: EditorInfo) : this(
+        info.packageName, info.fieldId, info.fieldName, info.inputType, info.hintText?.toString(),
+    )
+}
+
+/**
+ * Whether input that starts in [current] has left [previous]. A field may
+ * restart input on its own, but web pages and Compose screens also report
+ * moving to another field as a restart, so [restarting] alone doesn't settle
+ * it. [textFound] does: whether this field has the text the previous one had
+ * (see [ComposingPreview.isIn]), or null when that can't be told.
+ */
+fun movedToAnotherField(
+    previous: FieldIdentity?,
+    current: FieldIdentity,
+    restarting: Boolean,
+    textFound: Boolean?,
+): Boolean = when {
+    previous == null -> false
+    !restarting || previous != current -> true
+    else -> textFound == false
+}
+
 /**
  * The action the enter key performs (an `EditorInfo.IME_ACTION_*` value),
  * going by the field's `imeOptions`; null when it is a plain enter key.

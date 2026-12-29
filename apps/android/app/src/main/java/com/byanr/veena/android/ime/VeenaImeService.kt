@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -26,9 +27,12 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.byanr.veena.android.MainActivity
 import com.byanr.veena.android.VeenaApplication
 import com.byanr.veena.android.data.PUNCTUATION_CONTEXT
+import com.byanr.veena.android.data.backspaceLength
 import com.byanr.veena.android.data.replacesSpace
 import com.byanr.veena.android.ui.theme.VeenaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -64,6 +68,9 @@ open class VeenaImeService :
     private val preview = ComposingPreview()
     private var fieldShowsLiveText = true
 
+    /** The field that has the input. */
+    private var field: FieldIdentity? = null
+
     /**
      * True for the voice input other keyboards switch to from their mic key:
      * it listens as soon as it opens and hands back to that keyboard after
@@ -91,6 +98,11 @@ open class VeenaImeService :
         val container = (application as VeenaApplication).container
         imeSession = ImeSession(this, container.engine, container.models, container.prefs)
         ImeSubtypes.sync(this)
+        lifecycleScope.launch {
+            imeSession.state.map { it.isActive }.distinctUntilChanged().collect { active ->
+                if (active) currentInputConnection?.let(preview::remember)
+            }
+        }
         lifecycleScope.launch {
             imeSession.liveText.collect { text ->
                 val connection = currentInputConnection ?: return@collect
@@ -154,6 +166,18 @@ open class VeenaImeService :
         super.onStartInput(attribute, restarting)
         fieldShowsLiveText = showsLiveText(attribute.inputType) && !isSensitiveField(attribute.inputType)
         if (restarting) preview.onInputRestarted()
+
+        val current = FieldIdentity(attribute)
+        // Apps restart input several times as a field opens. That runs into a
+        // dictation that starts by itself, and isn't the user moving on.
+        val settled = SystemClock.uptimeMillis() - imeSession.startedAt > FIELD_SETTLE_MS
+        if (settled && imeSession.state.value.isActive &&
+            movedToAnotherField(field, current, restarting, currentInputConnection?.let(preview::isIn))
+        ) {
+            imeSession.abandonDictation()
+            preview.onInputFinished()
+        }
+        field = current
     }
 
     override fun onFinishInput() {
@@ -182,6 +206,7 @@ open class VeenaImeService :
 
     override fun onWindowShown() {
         super.onWindowShown()
+        imeSession.dismissError()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
     }
@@ -196,7 +221,16 @@ open class VeenaImeService :
     }
 
     private fun deleteBackward() {
-        currentInputConnection?.deleteSurroundingText(1, 0)
+        preview.editBefore(currentInputConnection ?: return) { connection ->
+            if (sensitiveField.value) { // Never read.
+                connection.deleteSurroundingTextInCodePoints(1, 0)
+            } else if (!connection.getSelectedText(0).isNullOrEmpty()) {
+                connection.commitText("", 1)
+            } else {
+                val before = connection.getTextBeforeCursor(BACKSPACE_CONTEXT, 0)?.toString().orEmpty()
+                connection.deleteSurroundingText(backspaceLength(before).coerceAtLeast(1), 0)
+            }
+        }
     }
 
     private fun typePunctuation(mark: String) {
@@ -289,5 +323,10 @@ open class VeenaImeService :
 
     companion object {
         const val EXTRA_OPEN_VOICE_KEYBOARD = "open_voice_keyboard"
+
+        private const val FIELD_SETTLE_MS = 700L
+
+        /** Longer than any emoji. */
+        private const val BACKSPACE_CONTEXT = 40
     }
 }

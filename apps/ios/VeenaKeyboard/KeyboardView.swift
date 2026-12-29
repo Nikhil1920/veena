@@ -7,7 +7,9 @@ import UIKit
 /// a dictation doesn't need another keyboard.
 struct KeyboardRootView: View {
     let model: KeyboardModel
-    unowned let controller: KeyboardViewController
+    /// Weak: when the app being typed in goes away, the view can be drawn once
+    /// more after its controller is gone.
+    weak var controller: KeyboardViewController?
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -115,7 +117,7 @@ struct KeyboardRootView: View {
     private var micRow: some View {
         HStack(spacing: 0) {
             Group {
-                if model.needsGlobeKey {
+                if model.needsGlobeKey, let controller {
                     GlobeKey(controller: controller)
                         .frame(width: 48, height: 42)
                 } else {
@@ -139,7 +141,7 @@ struct KeyboardRootView: View {
                 }
             }
             Spacer()
-            RepeatingKey(action: { [unowned controller] in controller.deleteBackward() }) {
+            RepeatingKey(action: { [weak controller] in controller?.deleteBackward() }) {
                 Image(systemName: "delete.left")
                     .font(.system(size: 18))
             }
@@ -153,7 +155,7 @@ struct KeyboardRootView: View {
     /// Shares the row equally when `width` is nil.
     private func punctuationKeys(width: CGFloat?) -> some View {
         ForEach(Punctuation.keys(forLanguage: model.languageCode)) { key in
-            KeyButton(fill: KeyColors.letter, action: { [unowned controller] in controller.insertPunctuation(key.mark) }) {
+            KeyButton(fill: KeyColors.letter, action: { [weak controller] in controller?.insertPunctuation(key.mark) }) {
                 Text(key.mark).font(.system(size: 20))
             }
             .frame(width: width)
@@ -162,13 +164,13 @@ struct KeyboardRootView: View {
     }
 
     private var spaceKey: some View {
-        KeyButton(fill: KeyColors.letter, action: { [unowned controller] in controller.insertSpace() }) {
+        KeyButton(fill: KeyColors.letter, action: { [weak controller] in controller?.insertSpace() }) {
             Text("space").font(.system(size: 15))
         }
     }
 
     private func returnKey(width: CGFloat) -> some View {
-        KeyButton(fill: KeyColors.special, action: { [unowned controller] in controller.insertReturn() }) {
+        KeyButton(fill: KeyColors.special, action: { [weak controller] in controller?.insertReturn() }) {
             Group {
                 if let label = model.returnKeyLabel {
                     Text(label).font(.system(size: 15))
@@ -487,6 +489,7 @@ private struct NoticeCard: View {
         case .sessionEnded: return "Veena turned the mic off"
         case .openVeena: return "Couldn't reach Veena"
         case .noSpeech: return "Didn't catch that — try again"
+        case .fieldChanged: return "Dictation stopped: you moved to another field"
         case .failed: return "Transcription failed"
         }
     }
@@ -505,7 +508,7 @@ private struct NoticeCard: View {
             return "Tap the mic to turn it on again."
         case .openVeena:
             return "Open the Veena app once, then come back and tap the mic."
-        case .noSpeech:
+        case .noSpeech, .fieldChanged:
             return nil
         case .failed(let message):
             return message

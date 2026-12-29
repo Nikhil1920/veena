@@ -1,5 +1,7 @@
 package com.byanr.veena.android.data
 
+import java.text.BreakIterator
+
 /** A key of the punctuation row: the [mark] it types and its spoken [name]. */
 data class PunctuationKey(val mark: String, val name: String)
 
@@ -93,12 +95,28 @@ fun needsSpaceAfter(textBefore: String): Boolean {
 private fun hasOpenQuotation(text: String): Boolean =
     text.substringAfterLast('\n').count { it == '"' } % 2 == 1
 
+/**
+ * How many UTF-16 units a backspace after [textBefore] removes. An emoji goes
+ * as a whole, however many code points it takes; a written syllable goes sign
+ * by sign, as with any keyboard, so a wrong vowel sign can be put right.
+ */
+fun backspaceLength(textBefore: String): Int {
+    if (textBefore.isEmpty()) return 0
+    val end = textBefore.length
+    val characters = BreakIterator.getCharacterInstance().apply { setText(textBefore) }
+    val start = characters.preceding(end).coerceAtLeast(0)
+    return if (Character.isLetter(textBefore.codePointAt(start))) {
+        end - textBefore.offsetByCodePoints(end, -1)
+    } else {
+        end - start
+    }
+}
+
 /** [text] after a backspace, and where the cursor goes; see [typeMark]. */
 fun deleteBackward(text: String, start: Int, end: Int): Pair<String, Int> {
     val from = when {
         start != end -> start
-        start == 0 -> 0
-        else -> text.offsetByCodePoints(start, -1)
+        else -> start - backspaceLength(text.substring(0, start))
     }
     return text.removeRange(from, end) to from
 }

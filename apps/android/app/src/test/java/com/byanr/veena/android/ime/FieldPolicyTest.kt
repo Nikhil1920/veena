@@ -125,6 +125,22 @@ class FieldPolicyTest {
         )
     }
 
+    private val body = FieldIdentity("mail", 7, null, InputType.TYPE_CLASS_TEXT, "Body")
+
+    @Test
+    fun aFieldThatRestartsInputIsStillTheSame() {
+        assertFalse(movedToAnotherField(body, body.copy(), restarting = true, textFound = null))
+        assertFalse(movedToAnotherField(body, body.copy(), restarting = true, textFound = true))
+        assertFalse(movedToAnotherField(null, body, restarting = false, textFound = null))
+    }
+
+    @Test
+    fun anotherFieldIsNoticedEvenWhenReportedAsARestart() {
+        assertTrue(movedToAnotherField(body, body.copy(), restarting = false, textFound = null))
+        assertTrue(movedToAnotherField(body, body.copy(hint = "Subject"), restarting = true, textFound = null))
+        assertTrue(movedToAnotherField(body, body.copy(), restarting = true, textFound = false))
+    }
+
     @Test
     fun urlFieldIsNotSensitive() {
         // TYPE_TEXT_VARIATION_URI shares its bits with TYPE_NUMBER_VARIATION_PASSWORD.

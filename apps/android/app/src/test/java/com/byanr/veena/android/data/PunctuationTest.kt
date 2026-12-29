@@ -78,6 +78,25 @@ class PunctuationTest {
         assertEquals("ne two" to 0, deleteBackward("one two", 1, 1))
         assertEquals("one " to 4, deleteBackward("one two", 4, 7))
         assertEquals("word" to 0, deleteBackward("word", 0, 0))
-        assertEquals("a" to 1, deleteBackward("a\uD83D\uDE00", 3, 3))
+    }
+
+    @Test
+    fun backspaceTakesAnEmojiAsAWhole() {
+        val grin = "\uD83D\uDE00"
+        val thumbWithSkinTone = "\uD83D\uDC4D\uD83C\uDFFD"
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+        val heart = "\u2764\uFE0F"
+        val flag = "\uD83C\uDDEE\uD83C\uDDF3"
+        for (emoji in listOf(grin, thumbWithSkinTone, family, heart, flag)) {
+            assertEquals("a" to 1, deleteBackward("a$emoji", 1 + emoji.length, 1 + emoji.length))
+        }
+    }
+
+    @Test
+    fun backspaceTakesIndicTextSignBySign() {
+        // The vowel sign goes and its consonant stays.
+        assertEquals("కి".dropLast(1) to 1, deleteBackward("కి", 2, 2))
+        assertEquals("क्" to 2, deleteBackward("क्ष", 3, 3))
+        assertEquals("शब्द" to 4, deleteBackward("शब्द।", 5, 5))
     }
 }

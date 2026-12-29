@@ -51,10 +51,33 @@ class ComposingPreview {
         try {
             clear(connection)
             edit(connection)
+            remember(connection)
             if (held != null) show(connection, held)
         } finally {
             connection.endBatchEdit()
         }
+    }
+
+    /** The field's own text at the cursor, to know it by while there is no preview. */
+    private var ownText: String? = null
+
+    /** Takes note of the field a dictation starts in, or has typed in. */
+    fun remember(connection: InputConnection) {
+        ownText = connection.getTextBeforeCursor(SEARCHED, 0)?.toString()
+    }
+
+    /**
+     * Whether [connection]'s field is the one the dictation was started in,
+     * going by the text it should hold: the end of the preview, or without one
+     * what was before the cursor. A field that doesn't answer is taken for
+     * another. Null when both are empty, which tells nothing.
+     */
+    fun isIn(connection: InputConnection): Boolean? {
+        val expected = shown?.takeLast(SEARCHED) ?: ownText ?: return null
+        val before = connection.getTextBeforeCursor(SURROUNDING, 0) ?: return false
+        val text = "$before${connection.getTextAfterCursor(SURROUNDING, 0) ?: ""}"
+        if (expected.isEmpty()) return if (text.isEmpty()) null else false
+        return expected in text
     }
 
     fun onInputRestarted() {
@@ -79,5 +102,10 @@ class ComposingPreview {
         if (old.isNotEmpty() && connection.getTextBeforeCursor(old.length, 0)?.toString() == old) {
             connection.deleteSurroundingText(old.length, 0)
         }
+    }
+
+    private companion object {
+        const val SEARCHED = 30
+        const val SURROUNDING = 1000
     }
 }

@@ -93,9 +93,16 @@ A dictation ends in a space, so a closing mark tapped after one takes that
 space's place and puts it back after itself ("word. ", not "word ."). Over a
 selection the mark only replaces the selection. Keys tapped while a dictation
 is under way type before it, except enter, which is off until the text is in:
-"next" or "send" could move to another field and the text would follow. On
-Android, moving to a password field cancels the dictation (iOS puts up its own
-keyboard there).
+"next" or "send" could move to another field and the text would follow.
+
+A dictation belongs to the field it was started in. Moving to another one, a
+password field included, drops it, with whatever is still being transcribed,
+and the keyboard says so. Android tells the fields apart by what the app says of
+them and by the text they hold (`movedToAnotherField`), because web pages and
+Compose screens report such a move as a restart of the same field. The one move
+it can't see is between two such fields that are described alike and both still
+empty, before any live text shows. iOS gives each field a document identifier
+(`KeyboardField`).
 
 ## iOS
 

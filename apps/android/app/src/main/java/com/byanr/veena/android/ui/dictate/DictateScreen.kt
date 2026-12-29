@@ -459,7 +459,10 @@ fun DictateScreen(
                 }
             }
 
-            lastRecording?.takeUnless { editingCramped }?.let { recording ->
+            // While it plays, its pause button stays.
+            lastRecording?.takeIf {
+                !editingCramped || playingPath == it.file.absolutePath
+            }?.let { recording ->
                 if (recording.file.exists()) {
                     Spacer(Modifier.height(12.dp))
                     Surface(

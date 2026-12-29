@@ -62,6 +62,7 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         updateReturnKeyLabel()
+        model.abandonIfFieldChanged()
     }
 
     private func updateReturnKeyLabel() {
@@ -123,6 +124,18 @@ final class KeyboardViewController: UIInputViewController {
 extension KeyboardViewController: KeyboardHost {
     var textBeforeCursor: String? {
         textDocumentProxy.documentContextBeforeInput
+    }
+
+    var field: KeyboardField? {
+        // Not `documentIdentifier`: it is declared non-optional but can be
+        // nil while the keyboard connects, which crashes.
+        let document = (textDocumentProxy as AnyObject).value(forKey: "documentIdentifier") as? UUID
+        return KeyboardField(
+            document: document,
+            keyboardType: textDocumentProxy.keyboardType?.rawValue,
+            returnKeyType: textDocumentProxy.returnKeyType?.rawValue,
+            contentType: (textDocumentProxy.textContentType ?? nil)?.rawValue
+        )
     }
 
     func insertText(_ text: String) {
