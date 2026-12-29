@@ -11,8 +11,8 @@ settings:
     DEVELOPMENT_TEAM: ""
     # Shared by the app and the keyboard extension: iOS requires an embedded
     # extension's versions to match its app's.
-    MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "12"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "13"
 targets:
   Veena:
     type: application
