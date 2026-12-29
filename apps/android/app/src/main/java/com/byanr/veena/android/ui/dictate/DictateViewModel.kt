@@ -12,8 +12,10 @@ import com.byanr.veena.android.audio.Recording
 import com.byanr.veena.android.data.HistoryEntry
 import com.byanr.veena.android.data.Prefs
 import com.byanr.veena.android.data.ReviewPromptState
+import com.byanr.veena.android.data.needsSpaceAfter
 import com.byanr.veena.android.engine.EngineState
 import com.byanr.veena.android.engine.LiveDictation
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,7 +32,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 class DictateViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -188,7 +189,12 @@ class DictateViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun appendText(value: String) {
-        text.value = if (text.value.isBlank()) value else "${text.value} $value"
+        val before = text.value
+        text.value = when {
+            before.isBlank() -> value
+            needsSpaceAfter(before) -> "$before $value"
+            else -> before + value
+        }
         textRevision.value += 1
     }
 

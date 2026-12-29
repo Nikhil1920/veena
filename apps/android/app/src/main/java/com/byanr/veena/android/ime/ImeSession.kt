@@ -3,6 +3,7 @@ package com.byanr.veena.android.ime
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.byanr.veena.android.MainActivity
 import com.byanr.veena.android.audio.DebugMicAudio
@@ -24,6 +25,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -44,6 +46,10 @@ sealed interface ImeDictationState {
     data class Recording(val elapsedMs: Long, val level: Float) : ImeDictationState
     data object Transcribing : ImeDictationState
     data class Error(val message: String) : ImeDictationState
+
+    /** From the mic press until the text is in the field, or given up on. */
+    val isActive: Boolean
+        get() = this is PreparingModel || this is Recording || this is Transcribing
 }
 
 /**
@@ -88,6 +94,10 @@ class ImeSession(
     private var live: LiveDictation? = null
     private var testAudio: DebugMicAudio? = null
 
+    /** The field the dictation was for is gone; nothing of it may be inserted. */
+    @Volatile
+    private var abandoned = false
+
     private var tickerJob: Job? = null
     /** The language the current recording was started in. */
     private var recordingLanguage = DEFAULT_LANGUAGE
@@ -112,10 +122,17 @@ class ImeSession(
         prefs.setImeLanguage(code)
     }
 
+    /** When the mic was last pressed, in [SystemClock.uptimeMillis]. */
+    @Volatile
+    var startedAt = 0L
+        private set
+
     suspend fun startDictation(): StartOutcome = mutex.withLock {
+        startedAt = SystemClock.uptimeMillis()
         engine.cancelScheduledUnload()
 
         if (recorder.isRecording) return@withLock StartOutcome.Started
+        abandoned = false
 
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
@@ -147,7 +164,9 @@ class ImeSession(
         _liveText.value = ""
         if (liveTranscription) {
             val audioFrom = testAudio?.let { it::samplesFrom } ?: recorder::samplesFrom
-            live = LiveDictation(scope, engine, code, audioFrom) { _liveText.value = it }
+            live = LiveDictation(scope, engine, code, audioFrom) {
+                if (!abandoned) _liveText.value = it
+            }
         }
 
         val startedAt = System.currentTimeMillis()
@@ -189,6 +208,10 @@ class ImeSession(
             // without it, or if it failed, the whole recording is done now.
             val text = live?.finish(audio)
                 ?: engine.transcribe(audio, recording.sampleRate, recordingLanguage)
+            if (abandoned) {
+                _state.value = ImeDictationState.Error(FIELD_CHANGED)
+                return@withLock null
+            }
             _state.value = ImeDictationState.Idle
             if (text.isNotBlank()) {
                 _completedDictations.value += 1
@@ -208,6 +231,21 @@ class ImeSession(
         _liveText.value = ""
     }
 
+    /**
+     * Drops the dictation under way because its text field was left: what was
+     * said is not for the field that has the cursor now.
+     */
+    fun abandonDictation() {
+        abandoned = true
+        _liveText.value = ""
+        cancelDictation()
+    }
+
+    /** The keyboard was opened anew: what went wrong last time is old news. */
+    fun dismissError() {
+        _state.update { if (it is ImeDictationState.Error) ImeDictationState.Idle else it }
+    }
+
     fun cancelDictation() {
         // Deliberately no early recorder check: a cancel arriving while the
         // model is still preparing must wait out the mutex and stop the
@@ -222,7 +260,11 @@ class ImeSession(
                 } catch (_: Throwable) {
                     // Recorder already stopped; there is nothing to salvage.
                 }
-                _state.value = ImeDictationState.Idle
+                _state.value = if (abandoned) {
+                    ImeDictationState.Error(FIELD_CHANGED)
+                } else {
+                    ImeDictationState.Idle
+                }
                 // Last: this waits out a preview in flight, and the
                 // microphone should not stay on for it.
                 dropLiveText(live.also { live = null })
@@ -266,6 +308,7 @@ class ImeSession(
         /** Dictations that produced text, for the setup tour's test step. */
         val completedDictations: StateFlow<Int> = _completedDictations
 
+        private const val FIELD_CHANGED = "Dictation stopped: you moved to another field"
         private const val DEFAULT_LANGUAGE = "te"
         private const val TICK_MS = 100L
         private const val IDLE_UNLOAD_MS = 600_000L

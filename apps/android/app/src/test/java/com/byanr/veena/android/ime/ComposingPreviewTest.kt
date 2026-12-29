@@ -2,6 +2,7 @@ package com.byanr.veena.android.ime
 
 import android.view.inputmethod.InputConnection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.lang.reflect.Proxy
 
@@ -24,9 +25,11 @@ class ComposingPreviewTest {
                 }
                 "finishComposingText" -> true.also { restartInput() }
                 "getTextBeforeCursor" -> text.takeLast(args[0] as Int)
+                "getTextAfterCursor" -> ""
                 "deleteSurroundingText" -> true.also {
                     committed = committed.dropLast(args[0] as Int)
                 }
+                "beginBatchEdit", "endBatchEdit" -> true
                 else -> error("unexpected ${method.name}")
             }
         } as InputConnection
@@ -78,6 +81,22 @@ class ComposingPreviewTest {
     }
 
     @Test
+    fun typingDuringADictationLandsBeforeThePreview() {
+        val field = Field("Hello ")
+        val preview = ComposingPreview()
+        preview.show(field.connection, "నమ")
+        preview.editBefore(field.connection) {
+            it.deleteSurroundingText(1, 0)
+            it.commitText(", ", 1)
+        }
+        assertEquals("Hello, నమ", field.text)
+        assertEquals("నమ", field.composing)
+
+        preview.commit(field.connection, "నమస్తే ")
+        assertEquals("Hello, నమస్తే ", field.text)
+    }
+
+    @Test
     fun aPreviewLeftBehindByARestartIsStillReplaced() {
         val field = Field("Hello ")
         val preview = ComposingPreview()
@@ -105,6 +124,38 @@ class ComposingPreviewTest {
 
         preview.clear(field.connection)
         assertEquals("Search results", field.text)
+    }
+
+    @Test
+    fun thePreviewTellsItsFieldFromAnother() {
+        val field = Field("Hello ")
+        val preview = ComposingPreview()
+        assertNull(preview.isIn(field.connection))
+
+        preview.show(field.connection, "నమస్తే")
+        field.restartInput()
+        assertEquals(true, preview.isIn(field.connection))
+        assertEquals(false, preview.isIn(Field("Subject").connection))
+        assertEquals(false, preview.isIn(Field().connection))
+    }
+
+    @Test
+    fun withoutAPreviewTheFieldIsKnownByItsOwnText() {
+        val field = Field("Hello ")
+        val preview = ComposingPreview()
+        preview.remember(field.connection)
+        assertEquals(true, preview.isIn(field.connection))
+        assertEquals(false, preview.isIn(Field("Subject").connection))
+        assertEquals(false, preview.isIn(Field().connection))
+
+        // Typing during the dictation is taken along.
+        preview.editBefore(field.connection) { it.commitText("(", 1) }
+        assertEquals(true, preview.isIn(field.connection))
+
+        val empty = Field()
+        preview.remember(empty.connection)
+        assertNull(preview.isIn(empty.connection))
+        assertEquals(false, preview.isIn(field.connection))
     }
 
     @Test

@@ -14,6 +14,11 @@ struct DictateView: View {
     @Environment(\.requestReview) private var requestReview
     @State private var text = ""
     @State private var textRevision = 0
+    /// Height the screen has, which shrinks for the system keyboard.
+    @State private var screenHeight = CGFloat.infinity
+    /// The Veena keyboard is up in this app, ready to dictate.
+    @State private var veenaKeyboardShown = false
+    @State private var veenaKeyboardObservers: [DarwinNotificationObserver] = []
     @State private var isRecording = false
     @State private var isTranscribing = false
     /// Fraction of a long transcription done; nil while unknown, and for
@@ -44,21 +49,26 @@ struct DictateView: View {
         VStack(spacing: 16) {
             header
 
-            if !keyboardReady && !keyboardBannerDismissed {
+            if !keyboardReady && !keyboardBannerDismissed && !isEditingCramped {
                 keyboardBanner
             }
 
             transcriptBox
 
-            if let lastRecording, FileManager.default.fileExists(atPath: lastRecording.fileURL.path) {
+            // While it plays, its pause button stays.
+            if let lastRecording,
+               !isEditingCramped || environment.player.playingPath == lastRecording.fileURL.path,
+               FileManager.default.fileExists(atPath: lastRecording.fileURL.path) {
                 playbackPill(lastRecording)
             }
 
-            controls
-
-            hintLabel
+            if showsKeyPanel {
+                keyPanel
+            }
         }
         .padding(.horizontal, 24)
+        .padding(.bottom, showsKeyPanel ? 0 : 12)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         .background(VeenaColors.background.ignoresSafeArea())
         .alert("Veena", isPresented: Binding(
             get: { errorMessage != nil },
@@ -96,6 +106,10 @@ struct DictateView: View {
         // Pulse animation driver
         .onAppear { withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) { pulsePhase = true } }
         .onAppear { keyboardReady = KeyboardSetupStatus.read(models: environment.models).isComplete }
+        .onAppear(perform: watchVeenaKeyboard)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            veenaKeyboardShown = false
+        }
         .onChange(of: environment.showKeyboardSetup) { _, showing in
             if !showing { keyboardReady = KeyboardSetupStatus.read(models: environment.models).isComplete }
         }
@@ -272,7 +286,7 @@ struct DictateView: View {
                             // Read-only while live text is up: the transcript
                             // replaces it, and edits in between would be lost.
                             // The padding puts it where the editor's text sits.
-                            (Text(text.isBlank ? "" : "\(text) ")
+                            (Text(text.isBlank ? "" : text + separator)
                                 .foregroundStyle(VeenaColors.textPrimary)
                              + Text(liveText)
                                 .foregroundStyle(VeenaColors.textSecondary))
@@ -337,6 +351,74 @@ struct DictateView: View {
         .frame(maxHeight: .infinity)
     }
 
+    /// The system keyboard has taken so much of the screen that everything but
+    /// the text and its keys makes way.
+    private var isEditingCramped: Bool { screenHeight < 560 }
+
+    /// Veena's keyboard has the same keys. The mic stays for a recording or
+    /// transcription under way, which it stops.
+    private var showsKeyPanel: Bool {
+        !(isEditingCramped && veenaKeyboardShown) || isRecording || isTranscribing
+    }
+
+    /// iOS doesn't say which keyboard is up, so Veena's says so itself.
+    private func watchVeenaKeyboard() {
+        guard veenaKeyboardObservers.isEmpty else { return }
+        veenaKeyboardObservers = [
+            DarwinNotificationObserver(name: KeyboardBridge.shownNotification) { veenaKeyboardShown = true },
+            DarwinNotificationObserver(name: KeyboardBridge.hiddenNotification) { veenaKeyboardShown = false },
+        ]
+    }
+
+    /// What goes between the text and a dictation added to it.
+    private var separator: String {
+        Punctuation.needsSpace(after: text) ? " " : ""
+    }
+
+    /// Off under live text, which has the editor's place.
+    private var canType: Bool { !isRecording && liveText.isEmpty }
+
+    /// Deletes at the cursor, or at the end while the text isn't being edited.
+    private func deleteBackward() {
+        guard canType, !text.isEmpty else { return }
+        if let editor = UITextView.focused {
+            editor.deleteBackward()
+        } else {
+            // An emoji goes as a whole, however many code points it takes; a
+            // written syllable goes sign by sign, as with any keyboard.
+            // Mirrors veena-android's backspaceLength.
+            if text.last?.isLetter == true {
+                text.unicodeScalars.removeLast()
+            } else {
+                text.removeLast()
+            }
+            textRevision += 1
+        }
+    }
+
+    /// Types a punctuation mark, a space or a new line at the cursor, or at the end
+    /// while the text isn't being edited.
+    private func type(_ mark: String) {
+        guard canType else { return }
+        if let editor = UITextView.focused {
+            let selection = editor.selectedRange
+            let before = (editor.text as NSString).substring(to: selection.location)
+            if selection.length == 0, Punctuation.replacesSpace(mark, textBefore: before) {
+                editor.deleteBackward()
+                editor.insertText(mark + " ")
+            } else {
+                editor.insertText(mark)
+            }
+        } else {
+            if Punctuation.replacesSpace(mark, textBefore: text) {
+                text = text.dropLast() + mark + " "
+            } else {
+                text += mark
+            }
+            textRevision += 1
+        }
+    }
+
     private func playbackPill(_ recording: Recording) -> some View {
         Button {
             environment.player.toggle(path: recording.fileURL.path)
@@ -354,8 +436,46 @@ struct DictateView: View {
         }
     }
 
+    /// Laid out like the voice keyboard: the hint, the mic between two round
+    /// keys, punctuation, then space and return. Mirrors veena-android's
+    /// DictateScreen. A short screen, such as one with the system keyboard
+    /// up, keeps its height for the text.
+    private var keyPanel: some View {
+        VStack(spacing: 0) {
+            if !isEditingCramped { hintLabel }
+            controls
+            if screenHeight >= 380 {
+                HStack(spacing: 4) {
+                    ForEach(Punctuation.keys(forLanguage: environment.languageCode)) { key in
+                        TextKey(label: key.name, action: { type(key.mark) }) {
+                            Text(key.mark).font(.system(size: 20))
+                        }
+                    }
+                }
+                .frame(height: 42)
+                .padding(.top, 14)
+                .disabled(!canType)
+            }
+            if screenHeight >= 620 {
+                HStack(spacing: 4) {
+                    TextKey(label: "space", action: { type(" ") }) {
+                        Text("space").font(.system(size: 15))
+                    }
+                    TextKey(label: "New line", action: { type("\n") }) {
+                        Image(systemName: "return").font(.system(size: 17))
+                    }
+                    .frame(width: 92)
+                }
+                .frame(height: 42)
+                .padding(.top, 6)
+                .disabled(!canType || text.isEmpty)
+            }
+        }
+        .padding(.bottom, 12)
+    }
+
     private var controls: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 0) {
             // Doubles as the cancel button while a transcription runs.
             Button {
                 if isTranscribing {
@@ -373,9 +493,23 @@ struct DictateView: View {
             .disabled(isCancelling)
             .accessibilityLabel(isTranscribing ? "Cancel transcription" : "Import recording")
 
+            Spacer()
+
             micButton
+
+            Spacer()
+
+            Button(action: deleteBackward) {
+                Image(systemName: "delete.left")
+                    .font(.title3)
+                    .foregroundStyle(VeenaColors.textSecondary)
+                    .frame(width: 56, height: 56)
+                    .background(Circle().fill(VeenaColors.backgroundElement))
+            }
+            .disabled(!canType || text.isEmpty)
+            .opacity(canType && !text.isEmpty ? 1 : 0.5)
+            .accessibilityLabel("Backspace")
         }
-        .padding(.bottom, 4)
     }
 
     /// Hold-to-speak by default; tap-to-speak when chosen in Settings.
@@ -420,6 +554,8 @@ struct DictateView: View {
                 }
                 .opacity(disabled && !isRecording ? 0.5 : 1)
         }
+        // The halo spills over: laid out, it would push the screen up.
+        .frame(width: 72, height: 72)
         .onTapGesture {
             guard environment.micMode == .tap else { return }
             if isRecording {
@@ -461,7 +597,7 @@ struct DictateView: View {
             .font(.caption)
             .foregroundStyle(VeenaColors.textSecondary)
             .multilineTextAlignment(.center)
-            .padding(.bottom, 8)
+            .padding(.bottom, 14)
     }
 
     private var hintText: String {
@@ -696,7 +832,7 @@ struct DictateView: View {
     }
 
     private func append(_ value: String) {
-        text = text.isBlank ? value : "\(text) \(value)"
+        text = text.isBlank ? value : text + separator + value
         textRevision += 1
     }
 
@@ -790,6 +926,44 @@ struct DictateLanguagePickerSheet: View {
             }
         }
     }
+}
+
+/// A small key in the panel under the transcript.
+private struct TextKey<Label: View>: View {
+    let label: String
+    let action: () -> Void
+    @ViewBuilder let content: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            content()
+                .foregroundStyle(VeenaColors.textPrimary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 8).fill(VeenaColors.backgroundElement))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+private extension UITextView {
+    /// The text view being edited. SwiftUI's `TextEditor` only gives out its
+    /// cursor from iOS 18, so the key goes through the UIKit view under it.
+    static var focused: UITextView? {
+        FocusProbe.found = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.reportFocus), to: nil, from: nil, for: nil)
+        return FocusProbe.found as? UITextView
+    }
+}
+
+private enum FocusProbe {
+    static weak var found: UIResponder?
+}
+
+private extension UIResponder {
+    /// Sent to no one in particular, an action reaches the first responder.
+    @objc func reportFocus() { FocusProbe.found = self }
 }
 
 extension String {

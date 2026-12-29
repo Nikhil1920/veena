@@ -1,12 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// The keyboard panel. Mirrors the Android voice keyboard: a language chip on
-/// top, a large mic between the globe and delete keys, and a space/return row
-/// so short edits don't need another keyboard.
+/// The keyboard panel. Mirrors veena-android's VeenaKeyboardView: a language
+/// chip on top, a large mic between the globe and delete keys, then a
+/// punctuation row for the language and a space/return row, so finishing off
+/// a dictation doesn't need another keyboard.
 struct KeyboardRootView: View {
     let model: KeyboardModel
-    unowned let controller: KeyboardViewController
+    /// Weak: when the app being typed in goes away, the view can be drawn once
+    /// more after its controller is gone.
+    weak var controller: KeyboardViewController?
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -20,8 +23,26 @@ struct KeyboardRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             micRow
                 .frame(height: compact ? 60 : 80)
-            bottomRow
-                .frame(height: compact ? 36 : 42)
+            if compact {
+                // A phone on its side has little height to give, but room for
+                // all the small keys in one row.
+                HStack(spacing: 4) {
+                    punctuationKeys(width: 34)
+                    spaceKey
+                    returnKey(width: 72)
+                }
+                .frame(height: 36)
+            } else {
+                HStack(spacing: 4) {
+                    punctuationKeys(width: nil)
+                }
+                .frame(height: 42)
+                HStack(spacing: 6) {
+                    spaceKey
+                    returnKey(width: 92)
+                }
+                .frame(height: 42)
+            }
         }
         .padding(.horizontal, 6)
         .padding(.top, 6)
@@ -96,7 +117,7 @@ struct KeyboardRootView: View {
     private var micRow: some View {
         HStack(spacing: 0) {
             Group {
-                if model.needsGlobeKey {
+                if model.needsGlobeKey, let controller {
                     GlobeKey(controller: controller)
                         .frame(width: 48, height: 42)
                 } else {
@@ -120,7 +141,7 @@ struct KeyboardRootView: View {
                 }
             }
             Spacer()
-            RepeatingKey(action: { [unowned controller] in controller.deleteBackward() }) {
+            RepeatingKey(action: { [weak controller] in controller?.deleteBackward() }) {
                 Image(systemName: "delete.left")
                     .font(.system(size: 18))
             }
@@ -129,22 +150,40 @@ struct KeyboardRootView: View {
         }
     }
 
-    // MARK: Space / return
+    // MARK: Punctuation, space, return
 
-    private var bottomRow: some View {
-        HStack(spacing: 6) {
-            KeyButton(fill: KeyColors.letter, action: { [unowned controller] in controller.insertSpace() }) {
-                Text("space").font(.system(size: 15))
+    /// Shares the row equally when `width` is nil.
+    private func punctuationKeys(width: CGFloat?) -> some View {
+        ForEach(Punctuation.keys(forLanguage: model.languageCode)) { key in
+            KeyButton(fill: KeyColors.letter, action: { [weak controller] in controller?.insertPunctuation(key.mark) }) {
+                Text(key.mark).font(.system(size: 20))
             }
-            KeyButton(fill: KeyColors.special, action: { [unowned controller] in controller.insertReturn() }) {
+            .frame(width: width)
+            .accessibilityLabel(key.name)
+        }
+    }
+
+    private var spaceKey: some View {
+        KeyButton(fill: KeyColors.letter, action: { [weak controller] in controller?.insertSpace() }) {
+            Text("space").font(.system(size: 15))
+        }
+    }
+
+    private func returnKey(width: CGFloat) -> some View {
+        KeyButton(fill: KeyColors.special, action: { [weak controller] in controller?.insertReturn() }) {
+            Group {
                 if let label = model.returnKeyLabel {
                     Text(label).font(.system(size: 15))
                 } else {
                     Image(systemName: "return").font(.system(size: 17))
                 }
             }
-            .frame(width: 92)
+            .opacity(model.isDictating ? 0.35 : 1)
         }
+        .frame(width: width)
+        .accessibilityLabel(model.returnKeyLabel ?? "New line")
+        // Not `disabled`: that fades the whole key, and the page shows through.
+        .allowsHitTesting(!model.isDictating)
     }
 }
 
@@ -450,6 +489,7 @@ private struct NoticeCard: View {
         case .sessionEnded: return "Veena turned the mic off"
         case .openVeena: return "Couldn't reach Veena"
         case .noSpeech: return "Didn't catch that — try again"
+        case .fieldChanged: return "Dictation stopped: you moved to another field"
         case .failed: return "Transcription failed"
         }
     }
@@ -468,7 +508,7 @@ private struct NoticeCard: View {
             return "Tap the mic to turn it on again."
         case .openVeena:
             return "Open the Veena app once, then come back and tap the mic."
-        case .noSpeech:
+        case .noSpeech, .fieldChanged:
             return nil
         case .failed(let message):
             return message

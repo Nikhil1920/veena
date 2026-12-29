@@ -16,12 +16,16 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +34,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
@@ -91,20 +97,28 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.byanr.veena.android.AppViewModel
 import com.byanr.veena.android.R
 import com.byanr.veena.android.data.MicMode
+import com.byanr.veena.android.data.deleteBackward
 import com.byanr.veena.android.data.languageByCode
+import com.byanr.veena.android.data.needsSpaceAfter
+import com.byanr.veena.android.data.punctuationFor
+import com.byanr.veena.android.data.typeMark
 import com.byanr.veena.android.engine.EngineState
+import com.byanr.veena.android.ui.FlatKey
+import com.byanr.veena.android.ui.PunctuationKeys
+import com.byanr.veena.android.ui.copyText
+import com.byanr.veena.android.ui.rememberUsesVeenaKeyboard
+import com.byanr.veena.android.ui.requestPlayReview
+import com.byanr.veena.android.ui.settings.isVoiceKeyboardReady
+import com.byanr.veena.android.ui.shareVeena
 import com.byanr.veena.android.ui.theme.AccentBlue
 import com.byanr.veena.android.ui.theme.StatusInitializing
 import com.byanr.veena.android.ui.theme.StatusReady
 import com.byanr.veena.android.ui.theme.StatusRecording
-import com.byanr.veena.android.ui.settings.isVoiceKeyboardReady
-import com.byanr.veena.android.ui.copyText
-import com.byanr.veena.android.ui.requestPlayReview
-import com.byanr.veena.android.ui.shareVeena
 import com.byanr.veena.android.ui.theme.veenaColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DictateScreen(
     appViewModel: AppViewModel,
@@ -219,6 +233,27 @@ fun DictateScreen(
         }
     }
 
+    // Same rule as the field: no edits under live text (see onValueChange).
+    val canType = !isRecording && liveText.isEmpty()
+
+    /** A key's [change] to the text, given the selection's start and end. */
+    fun edit(change: (text: String, start: Int, end: Int) -> Pair<String, Int>) {
+        if (viewModel.liveText.value.isNotEmpty() || viewModel.text.value != fieldValue.text) return
+        val selection = fieldValue.selection
+        val (changed, cursor) = change(fieldValue.text, selection.min, selection.max)
+        fieldValue = TextFieldValue(changed, TextRange(cursor))
+        viewModel.setText(changed)
+        if (cursor == changed.length) {
+            scope.launch {
+                withFrameNanos { }
+                textScrollState.scrollTo(textScrollState.maxValue)
+            }
+        }
+    }
+
+    /** Types a punctuation mark, a space or a new line at the cursor. */
+    fun type(mark: String) = edit { text, start, end -> typeMark(text, start, end, mark) }
+
     fun stopAndTranscribe() {
         scope.launch { viewModel.stopRecordingAndTranscribe() }
     }
@@ -273,7 +308,20 @@ fun DictateScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val keyboardOpen = WindowInsets.isImeVisible
+    val usesVeenaKeyboard = rememberUsesVeenaKeyboard()
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A short screen keeps its height for the text. Same limits as iOS.
+        val showsPunctuation = maxHeight >= 380.dp
+        val showsSpaceRow = maxHeight >= 620.dp
+        // The keyboard has taken so much of the screen that everything but the
+        // text and its keys makes way.
+        val editingCramped = keyboardOpen && maxHeight < 560.dp
+        // Veena's keyboard has the same keys. The mic stays for a recording or
+        // transcription under way, which it stops.
+        val showsKeyPanel =
+            !(editingCramped && usesVeenaKeyboard) || isRecording || isTranscribing
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -311,7 +359,7 @@ fun DictateScreen(
             val keyboardReady = remember(settings, resumeTick) {
                 isVoiceKeyboardReady(context, appViewModel)
             }
-            if (settings?.keyboardBannerDismissed == false && !keyboardReady) {
+            if (settings?.keyboardBannerDismissed == false && !keyboardReady && !editingCramped) {
                 VoiceKeyboardBanner(
                     onSetUp = onOpenVoiceKeyboard,
                     onDismiss = appViewModel::dismissKeyboardBanner,
@@ -411,7 +459,10 @@ fun DictateScreen(
                 }
             }
 
-            lastRecording?.let { recording ->
+            // While it plays, its pause button stays.
+            lastRecording?.takeIf {
+                !editingCramped || playingPath == it.file.absolutePath
+            }?.let { recording ->
                 if (recording.file.exists()) {
                     Spacer(Modifier.height(12.dp))
                     Surface(
@@ -447,154 +498,227 @@ fun DictateScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 20.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+            // Laid out like the voice keyboard (VeenaKeyboardView): the hint,
+            // the mic between two round keys, punctuation, then space and
+            // enter. Mirrors veena-ios's DictateView.
+            if (showsKeyPanel) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
                 ) {
-                    // Doubles as the cancel button while a transcription runs.
-                    Surface(
-                        onClick = {
-                            if (isTranscribing) {
-                                viewModel.cancelTranscription()
-                            } else {
-                                importLauncher.launch(arrayOf("audio/*"))
-                            }
-                        },
-                        enabled = !isCancelling,
-                        shape = CircleShape,
-                        color = colors.backgroundElement,
-                        modifier = Modifier
-                            .size(56.dp)
-                            .alpha(if (isCancelling) 0.5f else 1f),
+                    if (!editingCramped) {
+                        Text(
+                            text = when {
+                                isCancelling -> "Stopping..."
+                                isTranscribing -> "Tap × to cancel"
+                                micMode == MicMode.HOLD && isRecording -> "Release to transcribe"
+                                micMode == MicMode.HOLD -> "Hold to record, release to transcribe"
+                                isRecording -> "Tap again to stop"
+                                else -> "Tap to record & transcribe"
+                            },
+                            fontSize = 13.sp,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                if (isTranscribing) Icons.Filled.Close else Icons.Outlined.FolderOpen,
-                                contentDescription = if (isTranscribing) {
-                                    "Cancel transcription"
+                        // Doubles as the cancel button while a transcription runs.
+                        Surface(
+                            onClick = {
+                                if (isTranscribing) {
+                                    viewModel.cancelTranscription()
                                 } else {
-                                    "Import recording"
+                                    importLauncher.launch(arrayOf("audio/*"))
+                                }
+                            },
+                            enabled = !isCancelling,
+                            shape = CircleShape,
+                            color = colors.backgroundElement,
+                            modifier = Modifier
+                                .size(56.dp)
+                                .alpha(if (isCancelling) 0.5f else 1f),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (isTranscribing) Icons.Filled.Close else Icons.Outlined.FolderOpen,
+                                    contentDescription = if (isTranscribing) {
+                                        "Cancel transcription"
+                                    } else {
+                                        "Import recording"
+                                    },
+                                    tint = colors.textSecondary,
+                                )
+                            }
+                        }
+
+                        val micEnabled =
+                            engineState is EngineState.Ready && !isTranscribing && !isRecording
+                        // Key on the mode only: keying on state that flips when recording
+                        // starts would tear this handler down mid-press.
+                        val micModifier = if (micMode == MicMode.HOLD) {
+                            Modifier.pointerInput(micMode) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    if (
+                                        engineState !is EngineState.Ready ||
+                                        viewModel.isTranscribing.value ||
+                                        currentMicMode != MicMode.HOLD
+                                    ) {
+                                        return@awaitEachGesture
+                                    }
+                                    beginRecording()
+                                    // Hold until the finger actually lifts. Deliberately
+                                    // ignore event consumption by the Surface's own click
+                                    // handling — only a real release ends the hold.
+                                    while (currentEvent.changes.any { it.pressed }) {
+                                        awaitPointerEvent()
+                                    }
+                                    stopAndTranscribe()
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            // Pulsing halo behind the mic while recording. It is
+                            // only drawn, outside the mic's bounds: laid out, it
+                            // would grow this row and push the screen up.
+                            modifier = Modifier.drawBehind {
+                                if (isRecording) {
+                                    drawCircle(
+                                        color = StatusRecording,
+                                        radius = 47.dp.toPx(),
+                                        alpha = pulseAlpha * 0.35f,
+                                    )
+                                }
+                            },
+                        ) {
+                            Surface(
+                                onClick = {
+                                    if (micMode == MicMode.TAP) {
+                                        if (isRecording) {
+                                            stopAndTranscribe()
+                                        } else if (micEnabled) {
+                                            beginRecording()
+                                        }
+                                    }
                                 },
-                                tint = colors.textSecondary,
+                                shape = CircleShape,
+                                color = when {
+                                    isRecording -> StatusRecording
+                                    engineState is EngineState.Ready -> AccentBlue
+                                    else -> colors.backgroundSelected
+                                },
+                                modifier = micModifier
+                                    .size(72.dp)
+                                    .alpha(if (micEnabled || isRecording) 1f else 0.5f),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    val fraction = transcribeProgress
+                                    if (isTranscribing && fraction != null) {
+                                        CircularProgressIndicator(
+                                            progress = { fraction },
+                                            color = Color.White,
+                                            trackColor = Color.White.copy(alpha = 0.3f),
+                                            strokeWidth = 3.dp,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                    } else if (isTranscribing) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 3.dp,
+                                            modifier = Modifier.size(28.dp),
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Filled.Mic,
+                                            contentDescription = "Microphone",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(32.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = { edit(::deleteBackward) },
+                            enabled = canType && text.isNotEmpty(),
+                            shape = CircleShape,
+                            color = colors.backgroundElement,
+                            modifier = Modifier
+                                .size(56.dp)
+                                .alpha(if (canType && text.isNotEmpty()) 1f else 0.5f),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Backspace,
+                                    contentDescription = stringResource(R.string.ime_backspace),
+                                    tint = colors.textSecondary,
+                                )
+                            }
+                        }
+                    }
+
+                    if (showsPunctuation) {
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp),
+                        ) {
+                            PunctuationKeys(
+                                keys = punctuationFor(settings?.languageCode.orEmpty()),
+                                onPunctuation = ::type,
+                                enabled = canType,
                             )
                         }
                     }
-
-                    val micEnabled =
-                        engineState is EngineState.Ready && !isTranscribing && !isRecording
-                    // Key on the mode only: keying on state that flips when recording
-                    // starts would tear this handler down mid-press.
-                    val micModifier = if (micMode == MicMode.HOLD) {
-                        Modifier.pointerInput(micMode) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                if (
-                                    engineState !is EngineState.Ready ||
-                                    viewModel.isTranscribing.value ||
-                                    currentMicMode != MicMode.HOLD
-                                ) {
-                                    return@awaitEachGesture
-                                }
-                                beginRecording()
-                                // Hold until the finger actually lifts. Deliberately
-                                // ignore event consumption by the Surface's own click
-                                // handling — only a real release ends the hold.
-                                while (currentEvent.changes.any { it.pressed }) {
-                                    awaitPointerEvent()
-                                }
-                                stopAndTranscribe()
-                            }
-                        }
-                    } else {
-                        Modifier
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        // Pulsing halo behind the mic while recording. It is
-                        // only drawn, outside the mic's bounds: laid out, it
-                        // would grow this row and push the screen up.
-                        modifier = Modifier.drawBehind {
-                            if (isRecording) {
-                                drawCircle(
-                                    color = StatusRecording,
-                                    radius = 47.dp.toPx(),
-                                    alpha = pulseAlpha * 0.35f,
-                                )
-                            }
-                        },
-                    ) {
-                        Surface(
-                            onClick = {
-                                if (micMode == MicMode.TAP) {
-                                    if (isRecording) {
-                                        stopAndTranscribe()
-                                    } else if (micEnabled) {
-                                        beginRecording()
-                                    }
-                                }
-                            },
-                            shape = CircleShape,
-                            color = when {
-                                isRecording -> StatusRecording
-                                engineState is EngineState.Ready -> AccentBlue
-                                else -> colors.backgroundSelected
-                            },
-                            modifier = micModifier
-                                .size(72.dp)
-                                .alpha(if (micEnabled || isRecording) 1f else 0.5f),
+                    if (showsSpaceRow) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                val fraction = transcribeProgress
-                                if (isTranscribing && fraction != null) {
-                                    CircularProgressIndicator(
-                                        progress = { fraction },
-                                        color = Color.White,
-                                        trackColor = Color.White.copy(alpha = 0.3f),
-                                        strokeWidth = 3.dp,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                } else if (isTranscribing) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 3.dp,
-                                        modifier = Modifier.size(28.dp),
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Filled.Mic,
-                                        contentDescription = "Microphone",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(32.dp),
-                                    )
-                                }
+                            val space = stringResource(R.string.ime_space)
+                            FlatKey(
+                                contentDescription = space,
+                                onClick = { type(" ") },
+                                modifier = Modifier.weight(1f),
+                                enabled = canType && text.isNotEmpty(),
+                            ) {
+                                Text(space, fontSize = 15.sp, color = colors.text)
+                            }
+                            FlatKey(
+                                contentDescription = stringResource(R.string.ime_new_line),
+                                onClick = { type("\n") },
+                                modifier = Modifier.width(92.dp),
+                                enabled = canType && text.isNotEmpty(),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardReturn,
+                                    contentDescription = null,
+                                    tint = colors.text,
+                                    modifier = Modifier.size(22.dp),
+                                )
                             }
                         }
                     }
                 }
-
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = when {
-                        isCancelling -> "Stopping..."
-                        isTranscribing -> "Tap × to cancel"
-                        micMode == MicMode.HOLD && isRecording -> "Release to transcribe"
-                        micMode == MicMode.HOLD -> "Hold to record, release to transcribe"
-                        isRecording -> "Tap again to stop"
-                        else -> "Tap to record & transcribe"
-                    },
-                    fontSize = 13.sp,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
             }
         }
 
@@ -614,7 +738,7 @@ private data class LiveTextSuffix(val live: String, val color: Color) : VisualTr
         val shown = buildAnnotatedString {
             append(text)
             withStyle(SpanStyle(color = color)) {
-                append(if (text.isBlank()) live else " $live")
+                append(if (text.isBlank() || !needsSpaceAfter(text.text)) live else " $live")
             }
         }
         val ownLength = text.length

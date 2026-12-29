@@ -7,10 +7,20 @@ import os
 protocol KeyboardHost: AnyObject {
     var hasFullAccess: Bool { get }
     var textBeforeCursor: String? { get }
+    /// The text field the keyboard is typing in.
+    var field: KeyboardField? { get }
     func insertText(_ text: String)
     func openContainingApp(_ url: URL, completion: @escaping (Bool) -> Void)
     /// Where in-place dictation keeps its hidden web view.
     var dictationHostView: UIView? { get }
+}
+
+/// What tells one text field from another, as far as a keyboard is told.
+struct KeyboardField: Equatable {
+    let document: UUID?
+    let keyboardType: Int?
+    let returnKeyType: Int?
+    let contentType: String?
 }
 
 /// The keyboard's side of the hand-off described in `KeyboardBridge`: it
@@ -42,6 +52,7 @@ final class KeyboardModel {
         case sessionEnded
         case openVeena
         case noSpeech
+        case fieldChanged
         case failed(String)
     }
 
@@ -75,6 +86,8 @@ final class KeyboardModel {
     /// The dictation under way runs in the keyboard, not in the app.
     @ObservationIgnored private var isLocal = false
     @ObservationIgnored private var requestID: UUID?
+    /// The field the dictation under way is for.
+    @ObservationIgnored private var dictationField: KeyboardField?
     @ObservationIgnored private var connectDeadline: Date?
     @ObservationIgnored private var pendingDeadline: Date?
     /// When this keyboard last came on screen. A pending start is only taken
@@ -107,6 +120,7 @@ final class KeyboardModel {
         }
         if notice == .fullAccess { notice = nil }
         KeyboardSharedSettings.lastSeenWithFullAccess = Date()
+        KeyboardBridge.post(KeyboardBridge.shownNotification)
         appearedAt = Date()
 
         stateObserver = DarwinNotificationObserver(name: KeyboardBridge.stateNotification) { [weak self] in
@@ -125,6 +139,7 @@ final class KeyboardModel {
 
     func disappear() {
         Self.logger.log("disappear: phase=\(String(describing: self.phase), privacy: .public)")
+        KeyboardBridge.post(KeyboardBridge.hiddenNotification)
         appearedAt = .distantFuture
         // A hidden keyboard must never leave the microphone recording.
         if let requestID, phase == .connecting || isRecording {
@@ -163,6 +178,9 @@ final class KeyboardModel {
     var isBusy: Bool {
         phase == .waking || phase == .connecting || phase == .transcribing
     }
+
+    /// From the mic press until the text is in the field, or given up on.
+    var isDictating: Bool { isRecording || isBusy }
 
     func micTapped() {
         guard ensureFullAccess() else { return }
@@ -211,6 +229,18 @@ final class KeyboardModel {
         reset()
     }
 
+    /// Drops the dictation under way if its text field was left: what was
+    /// said is not for the field that has the cursor now.
+    @discardableResult
+    func abandonIfFieldChanged() -> Bool {
+        guard isRecording || phase == .connecting || phase == .transcribing,
+              let dictationField, let field = host?.field, field != dictationField else { return false }
+        Self.logger.log("field changed, dictation dropped")
+        cancel()
+        showTransient(.fieldChanged)
+        return true
+    }
+
     func openVeena() {
         host?.openContainingApp(KeyboardBridge.setupURL) { _ in }
     }
@@ -230,6 +260,7 @@ final class KeyboardModel {
             return
         }
         tapToFinish = false
+        dictationField = host?.field
         // A live session in the app is the quickest route, the keyboard
         // itself the next; opening Veena is what's left.
         if KeyboardBridge.readState()?.acceptsStart() == true {
@@ -252,7 +283,7 @@ final class KeyboardModel {
     }
 
     private func handleLocal(_ event: KeyboardLocalDictation.Event) {
-        guard isLocal else { return }
+        guard isLocal, !abandonIfFieldChanged() else { return }
         switch event {
         case .started:
             guard phase == .connecting else { return }
@@ -337,6 +368,7 @@ final class KeyboardModel {
 
     private func reset() {
         isLocal = false
+        dictationField = nil
         requestID = nil
         connectDeadline = nil
         stopWhenRecording = false
@@ -364,6 +396,10 @@ final class KeyboardModel {
         }
 
         if let state, state.requestID == requestID {
+            // A dictation resumed as the keyboard comes back starts before
+            // the keyboard is told about the field.
+            if state.phase == .recording, dictationField == nil { dictationField = host?.field }
+            if abandonIfFieldChanged() { return }
             switch state.phase {
             case .recording where stopSent:
                 break // The app hasn't seen the stop yet; stay on "transcribing".
@@ -449,7 +485,7 @@ final class KeyboardModel {
             showTransient(.noSpeech)
             return
         }
-        if let last = host?.textBeforeCursor?.last, !last.isWhitespace {
+        if let before = host?.textBeforeCursor, Punctuation.needsSpace(after: before) {
             output = " " + output
         }
         host?.insertText(output + " ")

@@ -28,6 +28,8 @@ settings (`ime/`):
 
 - **`VeenaImeService` — Veena Voice Keyboard.** Unchanged in concept since the
   feasibility doc: language chip, hold-to-talk (or tap) mic, globe, delete.
+  Below the mic (added 30 December 2026) are a punctuation row, space and enter;
+  see [Punctuation](#punctuation-both-platforms).
 - **`VeenaVoiceInputService` — Veena voice input (new).** Declared with a single
   `voice`-mode, auxiliary subtype (`res/xml/method_voice.xml`). Keyboards that
   support third-party voice input find it through
@@ -74,6 +76,34 @@ voice input for your keyboard's mic key → summary with the mic-button mode.
 Every step re-checks its status when the user comes back from a system screen;
 returning users land on the first unfinished step.
 
+## Punctuation (both platforms)
+
+The row follows the keyboard's language, in the script its model writes:
+danda and double danda for the Devanagari, Bengali, Odia and Gurmukhi
+languages that use them (Sindhi too, whose model writes Devanagari), mucaad for
+Santali, cheikhei for Manipuri, and the Urdu forms for Urdu and Kashmiri. The
+rest, Marathi and Konkani included, use the full stop. The lists are in
+`data/Punctuation.kt` and `Shared/Punctuation.swift` and must match. The apps'
+own Dictate screens end in the same panel: the mic between import and
+backspace, the punctuation row, then space and enter. Above an open keyboard
+the panel keeps to the mic and punctuation rows; it goes away for Veena's own
+keyboard, which has the same keys.
+
+A dictation ends in a space, so a closing mark tapped after one takes that
+space's place and puts it back after itself ("word. ", not "word ."). Over a
+selection the mark only replaces the selection. Keys tapped while a dictation
+is under way type before it, except enter, which is off until the text is in:
+"next" or "send" could move to another field and the text would follow.
+
+A dictation belongs to the field it was started in. Moving to another one, a
+password field included, drops it, with whatever is still being transcribed,
+and the keyboard says so. Android tells the fields apart by what the app says of
+them and by the text they hold (`movedToAnotherField`), because web pages and
+Compose screens report such a move as a restart of the same field. The one move
+it can't see is between two such fields that are described alike and both still
+empty, before any live text shows. iOS gives each field a document identifier
+(`KeyboardField`).
+
 ## iOS
 
 ### Why a hand-off
@@ -109,8 +139,8 @@ automatically.
   iOS shows the microphone indicator throughout.
 - **Keyboard** — `VeenaKeyboard/`: language chip (installed languages only),
   mic with level ring and timer, cancel, globe (only where iOS doesn't draw
-  one), delete with repeat, space, return. Tap-to-talk by default; hold-to-talk
-  in Settings. Notices cover missing Full Access, microphone permission, a
+  one), delete with repeat, punctuation, space, return. Tap-to-talk by default;
+  hold-to-talk in Settings. Notices cover missing Full Access, microphone permission, a
   missing model, and an ended session. Secure fields always get the system
   keyboard, so passwords never reach it.
 - **Engine** — the app's `RustEngine` is shared with in-app dictation; every

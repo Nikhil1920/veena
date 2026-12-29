@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// The Veena keyboard: a voice-first panel (language, mic, globe, delete,
-/// space, return). Its dictation runs in the keyboard where it can and in
-/// the Veena app otherwise — see `KeyboardModel`.
+/// punctuation, space, return). Its dictation runs in the keyboard where it
+/// can and in the Veena app otherwise — see `KeyboardModel`.
 final class KeyboardViewController: UIInputViewController {
 
     private let model = KeyboardModel()
@@ -62,6 +62,7 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         updateReturnKeyLabel()
+        model.abandonIfFieldChanged()
     }
 
     private func updateReturnKeyLabel() {
@@ -72,7 +73,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private static func height(for traits: UITraitCollection) -> CGFloat {
-        traits.verticalSizeClass == .compact ? 200 : 262
+        traits.verticalSizeClass == .compact ? 200 : 302
     }
 
     private static func label(for type: UIReturnKeyType?) -> String? {
@@ -96,11 +97,26 @@ final class KeyboardViewController: UIInputViewController {
         textDocumentProxy.deleteBackward()
     }
 
+    func insertPunctuation(_ mark: String) {
+        // A mark typed over a selection replaces that and nothing around it.
+        let hasSelection = !(textDocumentProxy.selectedText ?? "").isEmpty
+        if !hasSelection,
+           Punctuation.replacesSpace(mark, textBefore: textDocumentProxy.documentContextBeforeInput ?? "") {
+            textDocumentProxy.deleteBackward()
+            textDocumentProxy.insertText(mark + " ")
+        } else {
+            textDocumentProxy.insertText(mark)
+        }
+    }
+
     func insertSpace() {
         textDocumentProxy.insertText(" ")
     }
 
+    /// Off during a dictation: "next" or "send" could move to another field,
+    /// and the text still to come would land there.
     func insertReturn() {
+        guard !model.isDictating else { return }
         textDocumentProxy.insertText("\n")
     }
 }
@@ -108,6 +124,18 @@ final class KeyboardViewController: UIInputViewController {
 extension KeyboardViewController: KeyboardHost {
     var textBeforeCursor: String? {
         textDocumentProxy.documentContextBeforeInput
+    }
+
+    var field: KeyboardField? {
+        // Not `documentIdentifier`: it is declared non-optional but can be
+        // nil while the keyboard connects, which crashes.
+        let document = (textDocumentProxy as AnyObject).value(forKey: "documentIdentifier") as? UUID
+        return KeyboardField(
+            document: document,
+            keyboardType: textDocumentProxy.keyboardType?.rawValue,
+            returnKeyType: textDocumentProxy.returnKeyType?.rawValue,
+            contentType: (textDocumentProxy.textContentType ?? nil)?.rawValue
+        )
     }
 
     func insertText(_ text: String) {

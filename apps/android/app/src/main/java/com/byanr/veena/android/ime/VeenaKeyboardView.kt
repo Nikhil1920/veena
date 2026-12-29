@@ -1,26 +1,40 @@
 package com.byanr.veena.android.ime
 
+import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Backspace
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,15 +60,20 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.byanr.veena.android.R
 import com.byanr.veena.android.data.MicMode
 import com.byanr.veena.android.data.languageByCode
+import com.byanr.veena.android.data.punctuationFor
+import com.byanr.veena.android.ui.FlatKey
+import com.byanr.veena.android.ui.PunctuationKeys
 import com.byanr.veena.android.ui.theme.AccentBlue
 import com.byanr.veena.android.ui.theme.StatusRecording
 import com.byanr.veena.android.ui.theme.veenaColors
@@ -63,22 +82,28 @@ import kotlinx.coroutines.launch
 /**
  * The voice-first keyboard panel: a large hold-to-talk mic flanked by a
  * globe (next keyboard) and backspace, with a language chip and a settings
- * gear on top. No letter keys in v1 — dictation is the whole keyboard.
+ * gear on top, and punctuation, space and enter below for finishing off a
+ * dictation. There are no letter keys. Mirrors veena-ios's KeyboardRootView.
  *
  * As [voiceInput] (another keyboard's mic key opened Veena) the panel starts
  * listening on its own while [autoStart] is set (and reports it through
  * [onAutoStarted], so the request is used once), the mic is always
  * tap-to-finish, and the globe becomes "back to your keyboard".
  *
- * The service supplies the side-effect callbacks ([onBackspace],
- * [onSwitchKeyboard], [onOpenVeena], [onCommit]) so this composable stays a
- * pure function of the [ImeSession] state.
+ * [enterAction] is what the enter key does in the focused field (see
+ * [com.byanr.veena.android.ime.enterAction]). The service supplies the
+ * side-effect callbacks so this composable stays a pure function of the
+ * [ImeSession] state.
  */
 @Composable
 fun VeenaKeyboardView(
     imeSession: ImeSession,
     sensitiveField: Boolean,
+    enterAction: Int?,
     onBackspace: () -> Unit,
+    onPunctuation: (String) -> Unit,
+    onSpace: () -> Unit,
+    onEnter: () -> Unit,
     onSwitchKeyboard: () -> Unit,
     onOpenVeena: () -> Unit,
     onCommit: (String) -> Unit,
@@ -179,15 +204,26 @@ fun VeenaKeyboardView(
         Modifier
     }
 
+    // A phone on its side has little height to give, but room for all the
+    // small keys in one row.
+    val compact = LocalConfiguration.current.screenHeightDp < COMPACT_BELOW_DP
+    val micSize = if (compact) 56.dp else 72.dp
+    val topKeySize = if (compact) 36.dp else 40.dp
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.background)
-            // Edge-to-edge IME windows (Android 15+) extend under the
-            // navigation bar; keep the keys above its handle and buttons.
-            .navigationBarsPadding()
-            .height(PANEL_HEIGHT)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            // Edge-to-edge IME windows (Android 15+) extend under the system's
+            // own strip. With gesture navigation that strip also has the
+            // keyboard switch and hide buttons, and only the caption bar inset
+            // (part of systemBars) is as tall as they are: the navigation bar
+            // inset covers just the handle.
+            .windowInsetsPadding(
+                WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            )
+            .height(if (compact) COMPACT_PANEL_HEIGHT else PANEL_HEIGHT)
+            .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 8.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -203,6 +239,7 @@ fun VeenaKeyboardView(
                 icon = Icons.Filled.Settings,
                 contentDescription = stringResource(R.string.ime_open_settings),
                 onClick = onOpenVeena,
+                size = topKeySize,
             )
         }
 
@@ -236,7 +273,9 @@ fun VeenaKeyboardView(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(micSize),
         ) {
             RoundKey(
                 icon = if (voiceInput) Icons.Filled.Keyboard else Icons.Filled.Language,
@@ -250,7 +289,8 @@ fun VeenaKeyboardView(
                 if (recording) {
                     Box(
                         Modifier
-                            .size(88.dp)
+                            // Spills over the row, which must not grow for it.
+                            .requiredSize(micSize + 16.dp)
                             .alpha(0.3f)
                             .background(StatusRecording, CircleShape)
                     )
@@ -267,7 +307,7 @@ fun VeenaKeyboardView(
                     shape = CircleShape,
                     color = micColor,
                     modifier = micModifier
-                        .size(72.dp)
+                        .size(micSize)
                         .alpha(if (micEnabled || recording) 1f else 0.5f),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -303,6 +343,74 @@ fun VeenaKeyboardView(
                 onClick = onBackspace,
             )
         }
+
+        Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+        val punctuation = punctuationFor(languageCode)
+        if (compact) {
+            KeyRow(height = 40.dp) {
+                PunctuationKeys(punctuation, onPunctuation)
+                SpaceKey(onSpace, Modifier.weight(4f))
+                EnterKey(enterAction, enabled = !state.isActive, onEnter, Modifier.weight(2f))
+            }
+        } else {
+            KeyRow(height = 42.dp) {
+                PunctuationKeys(punctuation, onPunctuation)
+            }
+            Spacer(Modifier.height(6.dp))
+            KeyRow(height = 42.dp) {
+                SpaceKey(onSpace, Modifier.weight(1f))
+                EnterKey(enterAction, enabled = !state.isActive, onEnter, Modifier.width(92.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyRow(height: Dp, content: @Composable RowScope.() -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height),
+        content = content,
+    )
+}
+
+@Composable
+private fun SpaceKey(onClick: () -> Unit, modifier: Modifier) {
+    val label = stringResource(R.string.ime_space)
+    FlatKey(contentDescription = label, onClick = onClick, modifier = modifier) {
+        Text(label, fontSize = 15.sp, color = veenaColors.text, maxLines = 1)
+    }
+}
+
+/**
+ * Enter, showing what it does in this field: a new line, send, search...
+ * Off during a dictation, whose text could otherwise follow it elsewhere.
+ */
+@Composable
+private fun EnterKey(action: Int?, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val (icon, label) = when (action) {
+        EditorInfo.IME_ACTION_GO -> Icons.AutoMirrored.Filled.ArrowForward to R.string.ime_enter_go
+        EditorInfo.IME_ACTION_SEARCH -> Icons.Filled.Search to R.string.ime_enter_search
+        EditorInfo.IME_ACTION_SEND -> Icons.AutoMirrored.Filled.Send to R.string.ime_enter_send
+        EditorInfo.IME_ACTION_NEXT -> Icons.AutoMirrored.Filled.ArrowForward to R.string.ime_enter_next
+        EditorInfo.IME_ACTION_PREVIOUS -> Icons.AutoMirrored.Filled.ArrowBack to R.string.ime_enter_previous
+        EditorInfo.IME_ACTION_DONE -> Icons.Filled.Check to R.string.ime_enter_done
+        else -> Icons.AutoMirrored.Filled.KeyboardReturn to R.string.ime_new_line
+    }
+    FlatKey(
+        contentDescription = stringResource(label),
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = veenaColors.text,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -391,13 +499,14 @@ private fun RoundKey(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    size: Dp = 48.dp,
 ) {
     val colors = veenaColors
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = colors.backgroundElement,
-        modifier = Modifier.size(48.dp),
+        modifier = Modifier.size(size),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -421,18 +530,18 @@ private fun GateCard(title: String, onOpenVeena: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 4.dp),
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, end = 6.dp),
         ) {
             Text(
                 title,
                 fontSize = 13.sp,
                 color = colors.text,
-                textAlign = TextAlign.Center,
                 maxLines = 2,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.width(8.dp))
             Button(onClick = onOpenVeena) {
                 Text(stringResource(R.string.ime_open_veena), fontSize = 13.sp)
             }
@@ -521,6 +630,8 @@ private fun formatElapsed(ms: Long): String {
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
-private val PANEL_HEIGHT = 232.dp
+private val PANEL_HEIGHT = 288.dp
+private val COMPACT_PANEL_HEIGHT = 196.dp
+private const val COMPACT_BELOW_DP = 480
 
 private const val LEVEL_GAIN = 4f
