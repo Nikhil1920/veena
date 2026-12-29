@@ -150,7 +150,7 @@ open class VeenaImeService :
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
-        fieldShowsLiveText = showsLiveText(attribute.inputType)
+        fieldShowsLiveText = showsLiveText(attribute.inputType) && !isSensitiveField(attribute.inputType)
         if (restarting) preview.onInputRestarted()
     }
 
@@ -172,6 +172,8 @@ open class VeenaImeService :
     override fun onStartInputView(editorInfo: EditorInfo, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
         sensitiveField.value = isSensitiveField(editorInfo.inputType)
+        // Focus moved to a password in the middle of a dictation.
+        if (sensitiveField.value) imeSession.cancelDictation()
         enterKeyAction.value = enterAction(editorInfo.imeOptions)
         if (isVoiceInput && !restarting) autoStartPending.value = true
     }
@@ -197,11 +199,14 @@ open class VeenaImeService :
 
     private fun typePunctuation(mark: String) {
         preview.editBefore(currentInputConnection ?: return) { connection ->
-            // A password is typed exactly as tapped, and never read.
-            val movesUp = !sensitiveField.value && replacesSpace(
-                mark,
-                connection.getTextBeforeCursor(PUNCTUATION_CONTEXT, 0)?.toString().orEmpty(),
-            )
+            // A password is typed exactly as tapped, and never read. A mark
+            // typed over a selection replaces that and nothing around it.
+            val movesUp = !sensitiveField.value &&
+                connection.getSelectedText(0).isNullOrEmpty() &&
+                replacesSpace(
+                    mark,
+                    connection.getTextBeforeCursor(PUNCTUATION_CONTEXT, 0)?.toString().orEmpty(),
+                )
             if (movesUp) {
                 connection.deleteSurroundingText(1, 0)
                 connection.commitText("$mark ", 1)
@@ -215,24 +220,26 @@ open class VeenaImeService :
         preview.editBefore(currentInputConnection ?: return) { it.commitText(" ", 1) }
     }
 
+    /**
+     * Off during a dictation: "next" or "send" could move to another field,
+     * and the text still to come would land there.
+     */
     private fun pressEnter() {
+        if (imeSession.state.value.isActive) return
         val connection = currentInputConnection ?: return
         val editorInfo = currentInputEditorInfo ?: return
         val action = enterAction(editorInfo.imeOptions)
-        if (action == null && takesNewLines(editorInfo.inputType)) {
-            preview.editBefore(connection) { it.commitText("\n", 1) }
-            return
-        }
-        // A send or search must not take the unfinished dictation with it.
-        preview.clear(connection)
-        if (action != null) {
-            connection.performEditorAction(action)
-        } else {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        preview.clear(connection) // Left for a moment by a cancelled dictation.
+        when {
+            action != null -> connection.performEditorAction(action)
+            takesNewLines(editorInfo.inputType) -> connection.commitText("\n", 1)
+            else -> sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
     }
 
     private fun commitDictation(text: String) {
+        // The transcript of a dictation begun in the field before this one.
+        if (sensitiveField.value) return
         val connection = currentInputConnection ?: return
         preview.commit(connection, text.trimEnd() + " ")
         if (isVoiceInput) returnToPreviousKeyboard()

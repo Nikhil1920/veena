@@ -354,7 +354,7 @@ fun VeenaKeyboardView(
             KeyRow(height = 40.dp) {
                 PunctuationKeys(punctuation, onPunctuation)
                 SpaceKey(onSpace, Modifier.weight(4f))
-                EnterKey(enterAction, onEnter, Modifier.weight(2f))
+                EnterKey(enterAction, enabled = !state.isActive, onEnter, Modifier.weight(2f))
             }
         } else {
             KeyRow(height = 42.dp) {
@@ -363,7 +363,7 @@ fun VeenaKeyboardView(
             Spacer(Modifier.height(6.dp))
             KeyRow(height = 42.dp) {
                 SpaceKey(onSpace, Modifier.weight(1f))
-                EnterKey(enterAction, onEnter, Modifier.width(92.dp))
+                EnterKey(enterAction, enabled = !state.isActive, onEnter, Modifier.width(92.dp))
             }
         }
     }
@@ -401,9 +401,12 @@ private fun SpaceKey(onClick: () -> Unit, modifier: Modifier) {
     }
 }
 
-/** Enter, showing what it does in this field: a new line, send, search... */
+/**
+ * Enter, showing what it does in this field: a new line, send, search...
+ * Off during a dictation, whose text could otherwise follow it elsewhere.
+ */
 @Composable
-private fun EnterKey(action: Int?, onClick: () -> Unit, modifier: Modifier) {
+private fun EnterKey(action: Int?, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val (icon, label) = when (action) {
         EditorInfo.IME_ACTION_GO -> Icons.AutoMirrored.Filled.ArrowForward to R.string.ime_enter_go
         EditorInfo.IME_ACTION_SEARCH -> Icons.Filled.Search to R.string.ime_enter_search
@@ -413,7 +416,12 @@ private fun EnterKey(action: Int?, onClick: () -> Unit, modifier: Modifier) {
         EditorInfo.IME_ACTION_DONE -> Icons.Filled.Check to R.string.ime_enter_done
         else -> Icons.AutoMirrored.Filled.KeyboardReturn to R.string.ime_new_line
     }
-    FlatKey(contentDescription = stringResource(label), onClick = onClick, modifier = modifier) {
+    FlatKey(
+        contentDescription = stringResource(label),
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+    ) {
         Icon(
             icon,
             contentDescription = null,
@@ -432,15 +440,17 @@ private fun FlatKey(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxHeight()
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(8.dp))
             .background(veenaColors.backgroundElement)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
     ) {
         content()

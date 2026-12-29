@@ -44,6 +44,10 @@ sealed interface ImeDictationState {
     data class Recording(val elapsedMs: Long, val level: Float) : ImeDictationState
     data object Transcribing : ImeDictationState
     data class Error(val message: String) : ImeDictationState
+
+    /** From the mic press until the text is in the field, or given up on. */
+    val isActive: Boolean
+        get() = this is PreparingModel || this is Recording || this is Transcribing
 }
 
 /**

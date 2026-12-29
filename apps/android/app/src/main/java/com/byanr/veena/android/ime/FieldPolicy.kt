@@ -42,7 +42,12 @@ fun enterAction(imeOptions: Int): Int? {
     }
 }
 
-/** True when a plain enter key adds a line; other fields get the key press. */
+/**
+ * True when a plain enter key adds a line; other fields get the key press.
+ * `TYPE_TEXT_FLAG_IME_MULTI_LINE` doesn't count: it marks a single-line field
+ * that only a fullscreen keyboard may show as several lines, and Veena never
+ * goes fullscreen.
+ */
 fun takesNewLines(inputType: Int): Boolean =
     inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
-        inputType and (InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE) != 0
+        inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0

@@ -164,6 +164,9 @@ final class KeyboardModel {
         phase == .waking || phase == .connecting || phase == .transcribing
     }
 
+    /// From the mic press until the text is in the field, or given up on.
+    var isDictating: Bool { isRecording || isBusy }
+
     func micTapped() {
         guard ensureFullAccess() else { return }
         switch phase {

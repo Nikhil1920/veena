@@ -97,7 +97,10 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     func insertPunctuation(_ mark: String) {
-        if Punctuation.replacesSpace(mark, textBefore: textDocumentProxy.documentContextBeforeInput ?? "") {
+        // A mark typed over a selection replaces that and nothing around it.
+        let hasSelection = !(textDocumentProxy.selectedText ?? "").isEmpty
+        if !hasSelection,
+           Punctuation.replacesSpace(mark, textBefore: textDocumentProxy.documentContextBeforeInput ?? "") {
             textDocumentProxy.deleteBackward()
             textDocumentProxy.insertText(mark + " ")
         } else {
@@ -109,7 +112,10 @@ final class KeyboardViewController: UIInputViewController {
         textDocumentProxy.insertText(" ")
     }
 
+    /// Off during a dictation: "next" or "send" could move to another field,
+    /// and the text still to come would land there.
     func insertReturn() {
+        guard !model.isDictating else { return }
         textDocumentProxy.insertText("\n")
     }
 }

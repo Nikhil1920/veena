@@ -86,8 +86,12 @@ rest, Marathi and Konkani included, use the full stop. The lists are in
 `ime/Punctuation.kt` and `VeenaKeyboard/Punctuation.swift` and must match.
 
 A dictation ends in a space, so a closing mark tapped after one takes that
-space's place and puts it back after itself ("word. ", not "word ."). Keys
-tapped while a dictation is under way type before it.
+space's place and puts it back after itself ("word. ", not "word ."). Over a
+selection the mark only replaces the selection. Keys tapped while a dictation
+is under way type before it, except enter, which is off until the text is in:
+"next" or "send" could move to another field and the text would follow. On
+Android, moving to a password field cancels the dictation (iOS puts up its own
+keyboard there).
 
 ## iOS
 

@@ -169,14 +169,19 @@ struct KeyboardRootView: View {
 
     private func returnKey(width: CGFloat) -> some View {
         KeyButton(fill: KeyColors.special, action: { [unowned controller] in controller.insertReturn() }) {
-            if let label = model.returnKeyLabel {
-                Text(label).font(.system(size: 15))
-            } else {
-                Image(systemName: "return").font(.system(size: 17))
+            Group {
+                if let label = model.returnKeyLabel {
+                    Text(label).font(.system(size: 15))
+                } else {
+                    Image(systemName: "return").font(.system(size: 17))
+                }
             }
+            .opacity(model.isDictating ? 0.35 : 1)
         }
         .frame(width: width)
         .accessibilityLabel(model.returnKeyLabel ?? "New line")
+        // Not `disabled`: that fades the whole key, and the page shows through.
+        .allowsHitTesting(!model.isDictating)
     }
 }
 

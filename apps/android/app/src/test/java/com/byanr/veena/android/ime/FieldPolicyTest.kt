@@ -119,6 +119,13 @@ class FieldPolicyTest {
     }
 
     @Test
+    fun multiLineForFullscreenKeyboardsOnlyIsASingleLineField() {
+        assertFalse(
+            takesNewLines(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE)
+        )
+    }
+
+    @Test
     fun urlFieldIsNotSensitive() {
         // TYPE_TEXT_VARIATION_URI shares its bits with TYPE_NUMBER_VARIATION_PASSWORD.
         assertFalse(
