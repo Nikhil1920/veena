@@ -71,4 +71,13 @@ class PunctuationTest {
         assertEquals("one ," to 5, typeMark("one two", 4, 7, ","))
         assertEquals("one\n two" to 4, typeMark("one two", 3, 3, "\n"))
     }
+
+    @Test
+    fun backspaceTakesTheSelectionOrTheCharacterBeforeTheCursor() {
+        assertEquals("wor" to 3, deleteBackward("word", 4, 4))
+        assertEquals("ne two" to 0, deleteBackward("one two", 1, 1))
+        assertEquals("one " to 4, deleteBackward("one two", 4, 7))
+        assertEquals("word" to 0, deleteBackward("word", 0, 0))
+        assertEquals("a" to 1, deleteBackward("a\uD83D\uDE00", 3, 3))
+    }
 }

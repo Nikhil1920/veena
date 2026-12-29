@@ -93,8 +93,18 @@ fun needsSpaceAfter(textBefore: String): Boolean {
 private fun hasOpenQuotation(text: String): Boolean =
     text.substringAfterLast('\n').count { it == '"' } % 2 == 1
 
+/** [text] after a backspace, and where the cursor goes; see [typeMark]. */
+fun deleteBackward(text: String, start: Int, end: Int): Pair<String, Int> {
+    val from = when {
+        start != end -> start
+        start == 0 -> 0
+        else -> text.offsetByCodePoints(start, -1)
+    }
+    return text.removeRange(from, end) to from
+}
+
 /**
- * [text] after [mark] (or a new line) is typed over the selection from
+ * [text] after [mark] (or a space or new line) is typed over the selection from
  * [start] to [end], and where the cursor goes.
  */
 fun typeMark(text: String, start: Int, end: Int, mark: String): Pair<String, Int> {

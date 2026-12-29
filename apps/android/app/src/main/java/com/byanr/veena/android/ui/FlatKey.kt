@@ -12,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -22,7 +21,7 @@ import com.byanr.veena.android.data.PunctuationKey
 import com.byanr.veena.android.ui.theme.veenaColors
 
 /**
- * A small key, on the voice keyboard and under the Dictate text. Not a
+ * A small key, on the voice keyboard and the Dictate screen. Not a
  * Material button: those reserve 48 dp of width each, and ten punctuation
  * keys have to share a phone's width.
  */
@@ -32,7 +31,6 @@ fun FlatKey(
     onClick: () -> Unit,
     modifier: Modifier,
     enabled: Boolean = true,
-    color: Color = veenaColors.backgroundElement,
     content: @Composable () -> Unit,
 ) {
     Box(
@@ -41,7 +39,7 @@ fun FlatKey(
             .fillMaxHeight()
             .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(8.dp))
-            .background(color)
+            .background(veenaColors.backgroundElement)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription },
     ) {
@@ -55,7 +53,6 @@ fun RowScope.PunctuationKeys(
     keys: List<PunctuationKey>,
     onPunctuation: (String) -> Unit,
     enabled: Boolean = true,
-    color: Color = veenaColors.backgroundElement,
 ) {
     for (key in keys) {
         FlatKey(
@@ -63,7 +60,6 @@ fun RowScope.PunctuationKeys(
             onClick = { onPunctuation(key.mark) },
             modifier = Modifier.weight(1f),
             enabled = enabled,
-            color = color,
         ) {
             Text(key.mark, fontSize = 20.sp, color = veenaColors.text, maxLines = 1)
         }

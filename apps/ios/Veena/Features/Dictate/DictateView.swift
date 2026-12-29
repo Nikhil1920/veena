@@ -14,8 +14,8 @@ struct DictateView: View {
     @Environment(\.requestReview) private var requestReview
     @State private var text = ""
     @State private var textRevision = 0
-    /// Height of the transcript box, which shrinks for the system keyboard.
-    @State private var boxHeight = CGFloat.infinity
+    /// Height the screen has, which shrinks for the system keyboard.
+    @State private var screenHeight = CGFloat.infinity
     @State private var isRecording = false
     @State private var isTranscribing = false
     /// Fraction of a long transcription done; nil while unknown, and for
@@ -46,21 +46,20 @@ struct DictateView: View {
         VStack(spacing: 16) {
             header
 
-            if !keyboardReady && !keyboardBannerDismissed {
+            if !keyboardReady && !keyboardBannerDismissed && !isEditingCramped {
                 keyboardBanner
             }
 
             transcriptBox
 
-            if let lastRecording, FileManager.default.fileExists(atPath: lastRecording.fileURL.path) {
+            if !isEditingCramped, let lastRecording, FileManager.default.fileExists(atPath: lastRecording.fileURL.path) {
                 playbackPill(lastRecording)
             }
 
-            controls
-
-            hintLabel
+            keyPanel
         }
         .padding(.horizontal, 24)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         .background(VeenaColors.background.ignoresSafeArea())
         .alert("Veena", isPresented: Binding(
             get: { errorMessage != nil },
@@ -311,24 +310,6 @@ struct DictateView: View {
                 }
             }
 
-            // The voice keyboard's punctuation row, for finishing off a
-            // dictation here. Mirrors veena-android's DictateScreen. On a small
-            // iPhone it makes way for the text while the keyboard is up.
-            if boxHeight >= 140 {
-                HStack(spacing: 4) {
-                    ForEach(Punctuation.keys(forLanguage: environment.languageCode)) { key in
-                        TextKey(label: key.name, action: { type(key.mark) }) {
-                            Text(key.mark).font(.system(size: 20))
-                        }
-                    }
-                }
-                .frame(height: 40)
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .background(VeenaColors.backgroundElement)
-                .disabled(!canType)
-            }
-
             HStack {
                 Button {
                     UIPasteboard.general.string = text
@@ -337,14 +318,6 @@ struct DictateView: View {
                         .font(.subheadline)
                 }
                 .disabled(text.isEmpty)
-
-                Spacer()
-
-                TextKey(label: "New line", action: { type("\n") }) {
-                    Image(systemName: "return").font(.system(size: 16))
-                }
-                .frame(width: 72, height: 36)
-                .disabled(!canType || text.isEmpty)
 
                 Spacer()
 
@@ -363,8 +336,11 @@ struct DictateView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .frame(maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
     }
+
+    /// The system keyboard has taken so much of the screen that everything but
+    /// the text and its keys makes way.
+    private var isEditingCramped: Bool { screenHeight < 560 }
 
     /// What goes between the text and a dictation added to it.
     private var separator: String {
@@ -374,7 +350,18 @@ struct DictateView: View {
     /// Off under live text, which has the editor's place.
     private var canType: Bool { !isRecording && liveText.isEmpty }
 
-    /// Types a punctuation mark or a new line at the cursor, or at the end
+    /// Deletes at the cursor, or at the end while the text isn't being edited.
+    private func deleteBackward() {
+        guard canType, !text.isEmpty else { return }
+        if let editor = UITextView.focused {
+            editor.deleteBackward()
+        } else {
+            text.unicodeScalars.removeLast()
+            textRevision += 1
+        }
+    }
+
+    /// Types a punctuation mark, a space or a new line at the cursor, or at the end
     /// while the text isn't being edited.
     private func type(_ mark: String) {
         guard canType else { return }
@@ -414,8 +401,46 @@ struct DictateView: View {
         }
     }
 
+    /// Laid out like the voice keyboard: the hint, the mic between two round
+    /// keys, punctuation, then space and return. Mirrors veena-android's
+    /// DictateScreen. A short screen, such as one with the system keyboard
+    /// up, keeps its height for the text.
+    private var keyPanel: some View {
+        VStack(spacing: 0) {
+            if !isEditingCramped { hintLabel }
+            controls
+            if screenHeight >= 380 {
+                HStack(spacing: 4) {
+                    ForEach(Punctuation.keys(forLanguage: environment.languageCode)) { key in
+                        TextKey(label: key.name, action: { type(key.mark) }) {
+                            Text(key.mark).font(.system(size: 20))
+                        }
+                    }
+                }
+                .frame(height: 42)
+                .padding(.top, 14)
+                .disabled(!canType)
+            }
+            if screenHeight >= 620 {
+                HStack(spacing: 4) {
+                    TextKey(label: "space", action: { type(" ") }) {
+                        Text("space").font(.system(size: 15))
+                    }
+                    TextKey(label: "New line", action: { type("\n") }) {
+                        Image(systemName: "return").font(.system(size: 17))
+                    }
+                    .frame(width: 92)
+                }
+                .frame(height: 42)
+                .padding(.top, 6)
+                .disabled(!canType || text.isEmpty)
+            }
+        }
+        .padding(.bottom, 12)
+    }
+
     private var controls: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 0) {
             // Doubles as the cancel button while a transcription runs.
             Button {
                 if isTranscribing {
@@ -433,9 +458,23 @@ struct DictateView: View {
             .disabled(isCancelling)
             .accessibilityLabel(isTranscribing ? "Cancel transcription" : "Import recording")
 
+            Spacer()
+
             micButton
+
+            Spacer()
+
+            Button(action: deleteBackward) {
+                Image(systemName: "delete.left")
+                    .font(.title3)
+                    .foregroundStyle(VeenaColors.textSecondary)
+                    .frame(width: 56, height: 56)
+                    .background(Circle().fill(VeenaColors.backgroundElement))
+            }
+            .disabled(!canType || text.isEmpty)
+            .opacity(canType && !text.isEmpty ? 1 : 0.5)
+            .accessibilityLabel("Backspace")
         }
-        .padding(.bottom, 4)
     }
 
     /// Hold-to-speak by default; tap-to-speak when chosen in Settings.
@@ -480,6 +519,8 @@ struct DictateView: View {
                 }
                 .opacity(disabled && !isRecording ? 0.5 : 1)
         }
+        // The halo spills over: laid out, it would push the screen up.
+        .frame(width: 72, height: 72)
         .onTapGesture {
             guard environment.micMode == .tap else { return }
             if isRecording {
@@ -521,7 +562,7 @@ struct DictateView: View {
             .font(.caption)
             .foregroundStyle(VeenaColors.textSecondary)
             .multilineTextAlignment(.center)
-            .padding(.bottom, 8)
+            .padding(.bottom, 14)
     }
 
     private var hintText: String {
@@ -852,7 +893,7 @@ struct DictateLanguagePickerSheet: View {
     }
 }
 
-/// A small key under the transcript.
+/// A small key in the panel under the transcript.
 private struct TextKey<Label: View>: View {
     let label: String
     let action: () -> Void
@@ -863,7 +904,7 @@ private struct TextKey<Label: View>: View {
             content()
                 .foregroundStyle(VeenaColors.textPrimary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 8).fill(VeenaColors.background))
+                .background(RoundedRectangle(cornerRadius: 8).fill(VeenaColors.backgroundElement))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

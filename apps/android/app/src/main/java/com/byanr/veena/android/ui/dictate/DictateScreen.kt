@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
@@ -92,6 +94,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.byanr.veena.android.AppViewModel
 import com.byanr.veena.android.R
 import com.byanr.veena.android.data.MicMode
+import com.byanr.veena.android.data.deleteBackward
 import com.byanr.veena.android.data.languageByCode
 import com.byanr.veena.android.data.needsSpaceAfter
 import com.byanr.veena.android.data.punctuationFor
@@ -228,20 +231,23 @@ fun DictateScreen(
     // Same rule as the field: no edits under live text (see onValueChange).
     val canType = !isRecording && liveText.isEmpty()
 
-    /** Types a punctuation mark or a new line at the cursor. */
-    fun type(mark: String) {
+    /** A key's [change] to the text, given the selection's start and end. */
+    fun edit(change: (text: String, start: Int, end: Int) -> Pair<String, Int>) {
         if (viewModel.liveText.value.isNotEmpty() || viewModel.text.value != fieldValue.text) return
         val selection = fieldValue.selection
-        val (typed, cursor) = typeMark(fieldValue.text, selection.min, selection.max, mark)
-        fieldValue = TextFieldValue(typed, TextRange(cursor))
-        viewModel.setText(typed)
-        if (cursor == typed.length) {
+        val (changed, cursor) = change(fieldValue.text, selection.min, selection.max)
+        fieldValue = TextFieldValue(changed, TextRange(cursor))
+        viewModel.setText(changed)
+        if (cursor == changed.length) {
             scope.launch {
                 withFrameNanos { }
                 textScrollState.scrollTo(textScrollState.maxValue)
             }
         }
     }
+
+    /** Types a punctuation mark, a space or a new line at the cursor. */
+    fun type(mark: String) = edit { text, start, end -> typeMark(text, start, end, mark) }
 
     fun stopAndTranscribe() {
         scope.launch { viewModel.stopRecordingAndTranscribe() }
@@ -297,7 +303,10 @@ fun DictateScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // A short screen keeps its height for the text. Same limits as iOS.
+        val showsPunctuation = maxHeight >= 380.dp
+        val showsSpaceRow = maxHeight >= 620.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -399,28 +408,11 @@ fun DictateScreen(
                             },
                         )
                     }
-                    // The voice keyboard's punctuation row, for finishing off
-                    // a dictation here. Mirrors veena-ios's DictateView.
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
-                            .height(40.dp),
-                    ) {
-                        PunctuationKeys(
-                            keys = punctuationFor(settings?.languageCode.orEmpty()),
-                            onPunctuation = ::type,
-                            enabled = canType,
-                            color = colors.background,
-                        )
-                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(
                             onClick = { context.copyText(text) },
@@ -434,20 +426,6 @@ fun DictateScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text("Copy")
-                        }
-                        FlatKey(
-                            contentDescription = stringResource(R.string.ime_new_line),
-                            onClick = { type("\n") },
-                            modifier = Modifier.size(width = 72.dp, height = 36.dp),
-                            enabled = canType && text.isNotEmpty(),
-                            color = colors.background,
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.KeyboardReturn,
-                                contentDescription = null,
-                                tint = colors.text,
-                                modifier = Modifier.size(20.dp),
-                            )
                         }
                         TextButton(
                             onClick = viewModel::clearText,
@@ -502,17 +480,35 @@ fun DictateScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
+            // Laid out like the voice keyboard (VeenaKeyboardView): the hint,
+            // the mic between two round keys, punctuation, then space and
+            // enter. Mirrors veena-ios's DictateView.
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 20.dp),
+                    .padding(bottom = 12.dp),
             ) {
+                Text(
+                    text = when {
+                        isCancelling -> "Stopping..."
+                        isTranscribing -> "Tap × to cancel"
+                        micMode == MicMode.HOLD && isRecording -> "Release to transcribe"
+                        micMode == MicMode.HOLD -> "Hold to record, release to transcribe"
+                        isRecording -> "Tap again to stop"
+                        else -> "Tap to record & transcribe"
+                    },
+                    fontSize = 13.sp,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(14.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     // Doubles as the cancel button while a transcription runs.
                     Surface(
@@ -634,22 +630,73 @@ fun DictateScreen(
                             }
                         }
                     }
+
+                    Surface(
+                        onClick = { edit(::deleteBackward) },
+                        enabled = canType && text.isNotEmpty(),
+                        shape = CircleShape,
+                        color = colors.backgroundElement,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .alpha(if (canType && text.isNotEmpty()) 1f else 0.5f),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Backspace,
+                                contentDescription = stringResource(R.string.ime_backspace),
+                                tint = colors.textSecondary,
+                            )
+                        }
+                    }
                 }
 
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = when {
-                        isCancelling -> "Stopping..."
-                        isTranscribing -> "Tap × to cancel"
-                        micMode == MicMode.HOLD && isRecording -> "Release to transcribe"
-                        micMode == MicMode.HOLD -> "Hold to record, release to transcribe"
-                        isRecording -> "Tap again to stop"
-                        else -> "Tap to record & transcribe"
-                    },
-                    fontSize = 13.sp,
-                    color = colors.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
+                if (showsPunctuation) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp),
+                    ) {
+                        PunctuationKeys(
+                            keys = punctuationFor(settings?.languageCode.orEmpty()),
+                            onPunctuation = ::type,
+                            enabled = canType,
+                        )
+                    }
+                }
+                if (showsSpaceRow) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp),
+                    ) {
+                        val space = stringResource(R.string.ime_space)
+                        FlatKey(
+                            contentDescription = space,
+                            onClick = { type(" ") },
+                            modifier = Modifier.weight(1f),
+                            enabled = canType && text.isNotEmpty(),
+                        ) {
+                            Text(space, fontSize = 15.sp, color = colors.text)
+                        }
+                        FlatKey(
+                            contentDescription = stringResource(R.string.ime_new_line),
+                            onClick = { type("\n") },
+                            modifier = Modifier.width(92.dp),
+                            enabled = canType && text.isNotEmpty(),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardReturn,
+                                contentDescription = null,
+                                tint = colors.text,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
 
