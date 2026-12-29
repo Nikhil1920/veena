@@ -16,6 +16,9 @@ struct DictateView: View {
     @State private var textRevision = 0
     /// Height the screen has, which shrinks for the system keyboard.
     @State private var screenHeight = CGFloat.infinity
+    /// The Veena keyboard is up in this app, ready to dictate.
+    @State private var veenaKeyboardShown = false
+    @State private var veenaKeyboardObservers: [DarwinNotificationObserver] = []
     @State private var isRecording = false
     @State private var isTranscribing = false
     /// Fraction of a long transcription done; nil while unknown, and for
@@ -56,9 +59,12 @@ struct DictateView: View {
                 playbackPill(lastRecording)
             }
 
-            keyPanel
+            if showsKeyPanel {
+                keyPanel
+            }
         }
         .padding(.horizontal, 24)
+        .padding(.bottom, showsKeyPanel ? 0 : 12)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         .background(VeenaColors.background.ignoresSafeArea())
         .alert("Veena", isPresented: Binding(
@@ -97,6 +103,10 @@ struct DictateView: View {
         // Pulse animation driver
         .onAppear { withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) { pulsePhase = true } }
         .onAppear { keyboardReady = KeyboardSetupStatus.read(models: environment.models).isComplete }
+        .onAppear(perform: watchVeenaKeyboard)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            veenaKeyboardShown = false
+        }
         .onChange(of: environment.showKeyboardSetup) { _, showing in
             if !showing { keyboardReady = KeyboardSetupStatus.read(models: environment.models).isComplete }
         }
@@ -341,6 +351,21 @@ struct DictateView: View {
     /// The system keyboard has taken so much of the screen that everything but
     /// the text and its keys makes way.
     private var isEditingCramped: Bool { screenHeight < 560 }
+
+    /// Veena's keyboard has the same keys. The mic stays for a recording or
+    /// transcription under way, which it stops.
+    private var showsKeyPanel: Bool {
+        !(isEditingCramped && veenaKeyboardShown) || isRecording || isTranscribing
+    }
+
+    /// iOS doesn't say which keyboard is up, so Veena's says so itself.
+    private func watchVeenaKeyboard() {
+        guard veenaKeyboardObservers.isEmpty else { return }
+        veenaKeyboardObservers = [
+            DarwinNotificationObserver(name: KeyboardBridge.shownNotification) { veenaKeyboardShown = true },
+            DarwinNotificationObserver(name: KeyboardBridge.hiddenNotification) { veenaKeyboardShown = false },
+        ]
+    }
 
     /// What goes between the text and a dictation added to it.
     private var separator: String {

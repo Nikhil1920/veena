@@ -85,7 +85,9 @@ Santali, cheikhei for Manipuri, and the Urdu forms for Urdu and Kashmiri. The
 rest, Marathi and Konkani included, use the full stop. The lists are in
 `data/Punctuation.kt` and `Shared/Punctuation.swift` and must match. The apps'
 own Dictate screens end in the same panel: the mic between import and
-backspace, the punctuation row, then space and enter.
+backspace, the punctuation row, then space and enter. Above an open keyboard
+the panel keeps to the mic and punctuation rows; it goes away for Veena's own
+keyboard, which has the same keys.
 
 A dictation ends in a space, so a closing mark tapped after one takes that
 space's place and puts it back after itself ("word. ", not "word ."). Over a

@@ -107,6 +107,7 @@ final class KeyboardModel {
         }
         if notice == .fullAccess { notice = nil }
         KeyboardSharedSettings.lastSeenWithFullAccess = Date()
+        KeyboardBridge.post(KeyboardBridge.shownNotification)
         appearedAt = Date()
 
         stateObserver = DarwinNotificationObserver(name: KeyboardBridge.stateNotification) { [weak self] in
@@ -125,6 +126,7 @@ final class KeyboardModel {
 
     func disappear() {
         Self.logger.log("disappear: phase=\(String(describing: self.phase), privacy: .public)")
+        KeyboardBridge.post(KeyboardBridge.hiddenNotification)
         appearedAt = .distantFuture
         // A hidden keyboard must never leave the microphone recording.
         if let requestID, phase == .connecting || isRecording {

@@ -25,6 +25,9 @@ enum KeyboardBridge {
 
     static let commandNotification = "com.byanr.veena.keyboard.command"
     static let stateNotification = "com.byanr.veena.keyboard.state"
+    /// The keyboard came on screen ready to dictate, or left it.
+    static let shownNotification = "com.byanr.veena.keyboard.shown"
+    static let hiddenNotification = "com.byanr.veena.keyboard.hidden"
 
     /// The app refreshes its heartbeat every second while it can take
     /// commands; older than this means it is suspended or gone.

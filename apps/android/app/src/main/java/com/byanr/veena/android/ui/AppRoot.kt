@@ -1,8 +1,11 @@
 package com.byanr.veena.android.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -166,15 +169,25 @@ fun AppRoot(
                     .padding(bottom = padding.calculateBottomPadding()),
             ) {
                 composable("dictate") {
-                    DictateScreen(
-                        appViewModel = appViewModel,
-                        onOpenLanguagePicker = {
-                            navController.navigate("picker/dictate")
-                        },
-                        onOpenVoiceKeyboard = {
-                            navController.navigate("voiceKeyboard")
-                        },
-                    )
+                    // The screen ends above an open keyboard, less what the tab
+                    // bar already takes: the keyboard covers that.
+                    Box(
+                        Modifier
+                            .consumeWindowInsets(
+                                PaddingValues(bottom = padding.calculateBottomPadding())
+                            )
+                            .imePadding()
+                    ) {
+                        DictateScreen(
+                            appViewModel = appViewModel,
+                            onOpenLanguagePicker = {
+                                navController.navigate("picker/dictate")
+                            },
+                            onOpenVoiceKeyboard = {
+                                navController.navigate("voiceKeyboard")
+                            },
+                        )
+                    }
                 }
                 composable(CONVERSATION) {
                     ConversationScreen(
