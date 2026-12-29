@@ -452,8 +452,7 @@ final class KeyboardModel {
             showTransient(.noSpeech)
             return
         }
-        if let before = host?.textBeforeCursor, let last = before.last,
-           !last.isWhitespace, !Punctuation.opensPhrase(before) {
+        if let before = host?.textBeforeCursor, Punctuation.needsSpace(after: before) {
             output = " " + output
         }
         host?.insertText(output + " ")

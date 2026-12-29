@@ -1,9 +1,9 @@
-package com.byanr.veena.android.ime
+package com.byanr.veena.android.data
 
 /** A key of the punctuation row: the [mark] it types and its spoken [name]. */
 data class PunctuationKey(val mark: String, val name: String)
 
-// Mirrors veena-ios's VeenaKeyboard/Punctuation.swift: same marks, same order.
+// Mirrors veena-ios's Shared/Punctuation.swift: same marks, same order.
 
 private val FULL_STOP = PunctuationKey(".", "Full stop")
 private val COMMA = PunctuationKey(",", "Comma")
@@ -76,6 +76,33 @@ fun replacesSpace(mark: String, textBefore: String): Boolean {
     val previous = textBefore.dropLast(1).lastOrNull() ?: return false
     if (previous.isWhitespace()) return false
     // The same key opens and closes a quotation; it closes one that is open.
-    if (mark == "\"") return textBefore.substringAfterLast('\n').count { it == '"' } % 2 == 1
+    if (mark == "\"") return hasOpenQuotation(textBefore)
     return mark in CLOSING_MARKS
+}
+
+/**
+ * True when dictated text needs a space between it and [textBefore]: not
+ * after a space or a new line, nor just inside a bracket or quotation.
+ */
+fun needsSpaceAfter(textBefore: String): Boolean {
+    val last = textBefore.lastOrNull() ?: return false
+    if (last.isWhitespace() || last == '(') return false
+    return last != '"' || !hasOpenQuotation(textBefore)
+}
+
+private fun hasOpenQuotation(text: String): Boolean =
+    text.substringAfterLast('\n').count { it == '"' } % 2 == 1
+
+/**
+ * [text] after [mark] (or a new line) is typed over the selection from
+ * [start] to [end], and where the cursor goes.
+ */
+fun typeMark(text: String, start: Int, end: Int, mark: String): Pair<String, Int> {
+    val before = text.substring(0, start)
+    val typed = if (start == end && replacesSpace(mark, before)) {
+        before.dropLast(1) + mark + " "
+    } else {
+        before + mark
+    }
+    return typed + text.substring(end) to typed.length
 }

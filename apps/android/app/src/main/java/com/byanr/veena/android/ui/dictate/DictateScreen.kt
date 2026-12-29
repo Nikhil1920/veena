@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
@@ -92,15 +93,20 @@ import com.byanr.veena.android.AppViewModel
 import com.byanr.veena.android.R
 import com.byanr.veena.android.data.MicMode
 import com.byanr.veena.android.data.languageByCode
+import com.byanr.veena.android.data.needsSpaceAfter
+import com.byanr.veena.android.data.punctuationFor
+import com.byanr.veena.android.data.typeMark
 import com.byanr.veena.android.engine.EngineState
+import com.byanr.veena.android.ui.FlatKey
+import com.byanr.veena.android.ui.PunctuationKeys
+import com.byanr.veena.android.ui.copyText
+import com.byanr.veena.android.ui.requestPlayReview
+import com.byanr.veena.android.ui.settings.isVoiceKeyboardReady
+import com.byanr.veena.android.ui.shareVeena
 import com.byanr.veena.android.ui.theme.AccentBlue
 import com.byanr.veena.android.ui.theme.StatusInitializing
 import com.byanr.veena.android.ui.theme.StatusReady
 import com.byanr.veena.android.ui.theme.StatusRecording
-import com.byanr.veena.android.ui.settings.isVoiceKeyboardReady
-import com.byanr.veena.android.ui.copyText
-import com.byanr.veena.android.ui.requestPlayReview
-import com.byanr.veena.android.ui.shareVeena
 import com.byanr.veena.android.ui.theme.veenaColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -216,6 +222,24 @@ fun DictateScreen(
         if (liveText.isNotEmpty()) {
             withFrameNanos { }
             textScrollState.scrollTo(textScrollState.maxValue)
+        }
+    }
+
+    // Same rule as the field: no edits under live text (see onValueChange).
+    val canType = !isRecording && liveText.isEmpty()
+
+    /** Types a punctuation mark or a new line at the cursor. */
+    fun type(mark: String) {
+        if (viewModel.liveText.value.isNotEmpty() || viewModel.text.value != fieldValue.text) return
+        val selection = fieldValue.selection
+        val (typed, cursor) = typeMark(fieldValue.text, selection.min, selection.max, mark)
+        fieldValue = TextFieldValue(typed, TextRange(cursor))
+        viewModel.setText(typed)
+        if (cursor == typed.length) {
+            scope.launch {
+                withFrameNanos { }
+                textScrollState.scrollTo(textScrollState.maxValue)
+            }
         }
     }
 
@@ -375,11 +399,28 @@ fun DictateScreen(
                             },
                         )
                     }
+                    // The voice keyboard's punctuation row, for finishing off
+                    // a dictation here. Mirrors veena-ios's DictateView.
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+                            .height(40.dp),
+                    ) {
+                        PunctuationKeys(
+                            keys = punctuationFor(settings?.languageCode.orEmpty()),
+                            onPunctuation = ::type,
+                            enabled = canType,
+                            color = colors.background,
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(
                             onClick = { context.copyText(text) },
@@ -393,6 +434,20 @@ fun DictateScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text("Copy")
+                        }
+                        FlatKey(
+                            contentDescription = stringResource(R.string.ime_new_line),
+                            onClick = { type("\n") },
+                            modifier = Modifier.size(width = 72.dp, height = 36.dp),
+                            enabled = canType && text.isNotEmpty(),
+                            color = colors.background,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardReturn,
+                                contentDescription = null,
+                                tint = colors.text,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         TextButton(
                             onClick = viewModel::clearText,
@@ -614,7 +669,7 @@ private data class LiveTextSuffix(val live: String, val color: Color) : VisualTr
         val shown = buildAnnotatedString {
             append(text)
             withStyle(SpanStyle(color = color)) {
-                append(if (text.isBlank()) live else " $live")
+                append(if (text.isBlank() || !needsSpaceAfter(text.text)) live else " $live")
             }
         }
         val ownLength = text.length

@@ -14,6 +14,8 @@ struct DictateView: View {
     @Environment(\.requestReview) private var requestReview
     @State private var text = ""
     @State private var textRevision = 0
+    /// Height of the transcript box, which shrinks for the system keyboard.
+    @State private var boxHeight = CGFloat.infinity
     @State private var isRecording = false
     @State private var isTranscribing = false
     /// Fraction of a long transcription done; nil while unknown, and for
@@ -272,7 +274,7 @@ struct DictateView: View {
                             // Read-only while live text is up: the transcript
                             // replaces it, and edits in between would be lost.
                             // The padding puts it where the editor's text sits.
-                            (Text(text.isBlank ? "" : "\(text) ")
+                            (Text(text.isBlank ? "" : text + separator)
                                 .foregroundStyle(VeenaColors.textPrimary)
                              + Text(liveText)
                                 .foregroundStyle(VeenaColors.textSecondary))
@@ -309,6 +311,24 @@ struct DictateView: View {
                 }
             }
 
+            // The voice keyboard's punctuation row, for finishing off a
+            // dictation here. Mirrors veena-android's DictateScreen. On a small
+            // iPhone it makes way for the text while the keyboard is up.
+            if boxHeight >= 140 {
+                HStack(spacing: 4) {
+                    ForEach(Punctuation.keys(forLanguage: environment.languageCode)) { key in
+                        TextKey(label: key.name, action: { type(key.mark) }) {
+                            Text(key.mark).font(.system(size: 20))
+                        }
+                    }
+                }
+                .frame(height: 40)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .background(VeenaColors.backgroundElement)
+                .disabled(!canType)
+            }
+
             HStack {
                 Button {
                     UIPasteboard.general.string = text
@@ -317,6 +337,14 @@ struct DictateView: View {
                         .font(.subheadline)
                 }
                 .disabled(text.isEmpty)
+
+                Spacer()
+
+                TextKey(label: "New line", action: { type("\n") }) {
+                    Image(systemName: "return").font(.system(size: 16))
+                }
+                .frame(width: 72, height: 36)
+                .disabled(!canType || text.isEmpty)
 
                 Spacer()
 
@@ -335,6 +363,38 @@ struct DictateView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .frame(maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
+    }
+
+    /// What goes between the text and a dictation added to it.
+    private var separator: String {
+        Punctuation.needsSpace(after: text) ? " " : ""
+    }
+
+    /// Off under live text, which has the editor's place.
+    private var canType: Bool { !isRecording && liveText.isEmpty }
+
+    /// Types a punctuation mark or a new line at the cursor, or at the end
+    /// while the text isn't being edited.
+    private func type(_ mark: String) {
+        guard canType else { return }
+        if let editor = UITextView.focused {
+            let selection = editor.selectedRange
+            let before = (editor.text as NSString).substring(to: selection.location)
+            if selection.length == 0, Punctuation.replacesSpace(mark, textBefore: before) {
+                editor.deleteBackward()
+                editor.insertText(mark + " ")
+            } else {
+                editor.insertText(mark)
+            }
+        } else {
+            if Punctuation.replacesSpace(mark, textBefore: text) {
+                text = text.dropLast() + mark + " "
+            } else {
+                text += mark
+            }
+            textRevision += 1
+        }
     }
 
     private func playbackPill(_ recording: Recording) -> some View {
@@ -696,7 +756,7 @@ struct DictateView: View {
     }
 
     private func append(_ value: String) {
-        text = text.isBlank ? value : "\(text) \(value)"
+        text = text.isBlank ? value : text + separator + value
         textRevision += 1
     }
 
@@ -790,6 +850,44 @@ struct DictateLanguagePickerSheet: View {
             }
         }
     }
+}
+
+/// A small key under the transcript.
+private struct TextKey<Label: View>: View {
+    let label: String
+    let action: () -> Void
+    @ViewBuilder let content: () -> Label
+
+    var body: some View {
+        Button(action: action) {
+            content()
+                .foregroundStyle(VeenaColors.textPrimary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 8).fill(VeenaColors.background))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+private extension UITextView {
+    /// The text view being edited. SwiftUI's `TextEditor` only gives out its
+    /// cursor from iOS 18, so the key goes through the UIKit view under it.
+    static var focused: UITextView? {
+        FocusProbe.found = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.reportFocus), to: nil, from: nil, for: nil)
+        return FocusProbe.found as? UITextView
+    }
+}
+
+private enum FocusProbe {
+    static weak var found: UIResponder?
+}
+
+private extension UIResponder {
+    /// Sent to no one in particular, an action reaches the first responder.
+    @objc func reportFocus() { FocusProbe.found = self }
 }
 
 extension String {

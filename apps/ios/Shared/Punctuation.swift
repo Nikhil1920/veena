@@ -14,7 +14,7 @@ struct PunctuationKey: Identifiable, Hashable {
 }
 
 /// The punctuation row's keys, and where the marks go. Mirrors
-/// veena-android's ime/Punctuation.kt: same marks, same order.
+/// veena-android's data/Punctuation.kt: same marks, same order.
 enum Punctuation {
     private static let fullStop = PunctuationKey(".", "Full stop")
     private static let comma = PunctuationKey(",", "Comma")
@@ -87,14 +87,11 @@ enum Punctuation {
         return closingMarks.contains(mark)
     }
 
-    /// True when dictated text follows `textBefore` with no space between:
-    /// just inside a bracket or quotation.
-    static func opensPhrase(_ textBefore: String) -> Bool {
-        switch textBefore.last {
-        case "(": return true
-        case "\"": return hasOpenQuotation(textBefore)
-        default: return false
-        }
+    /// True when dictated text needs a space between it and `textBefore`: not
+    /// after a space or a new line, nor just inside a bracket or quotation.
+    static func needsSpace(after textBefore: String) -> Bool {
+        guard let last = textBefore.last, !last.isWhitespace, last != "(" else { return false }
+        return last != "\"" || !hasOpenQuotation(textBefore)
     }
 
     private static func hasOpenQuotation(_ text: String) -> Bool {

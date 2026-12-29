@@ -2,7 +2,6 @@ package com.byanr.veena.android.ime
 
 import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -60,16 +57,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -78,6 +71,9 @@ import androidx.compose.ui.unit.sp
 import com.byanr.veena.android.R
 import com.byanr.veena.android.data.MicMode
 import com.byanr.veena.android.data.languageByCode
+import com.byanr.veena.android.data.punctuationFor
+import com.byanr.veena.android.ui.FlatKey
+import com.byanr.veena.android.ui.PunctuationKeys
 import com.byanr.veena.android.ui.theme.AccentBlue
 import com.byanr.veena.android.ui.theme.StatusRecording
 import com.byanr.veena.android.ui.theme.veenaColors
@@ -381,19 +377,6 @@ private fun KeyRow(height: Dp, content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun RowScope.PunctuationKeys(keys: List<PunctuationKey>, onPunctuation: (String) -> Unit) {
-    for (key in keys) {
-        FlatKey(
-            contentDescription = key.name,
-            onClick = { onPunctuation(key.mark) },
-            modifier = Modifier.weight(1f),
-        ) {
-            Text(key.mark, fontSize = 20.sp, color = veenaColors.text, maxLines = 1)
-        }
-    }
-}
-
-@Composable
 private fun SpaceKey(onClick: () -> Unit, modifier: Modifier) {
     val label = stringResource(R.string.ime_space)
     FlatKey(contentDescription = label, onClick = onClick, modifier = modifier) {
@@ -428,32 +411,6 @@ private fun EnterKey(action: Int?, enabled: Boolean, onClick: () -> Unit, modifi
             tint = veenaColors.text,
             modifier = Modifier.size(22.dp),
         )
-    }
-}
-
-/**
- * A key of the lower rows. Not a Material button: those reserve 48 dp of
- * width each, and ten punctuation keys have to share a phone's width.
- */
-@Composable
-private fun FlatKey(
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier,
-    enabled: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .fillMaxHeight()
-            .alpha(if (enabled) 1f else 0.4f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(veenaColors.backgroundElement)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { this.contentDescription = contentDescription },
-    ) {
-        content()
     }
 }
 

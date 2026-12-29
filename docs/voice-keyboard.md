@@ -83,7 +83,8 @@ danda and double danda for the Devanagari, Bengali, Odia and Gurmukhi
 languages that use them (Sindhi too, whose model writes Devanagari), mucaad for
 Santali, cheikhei for Manipuri, and the Urdu forms for Urdu and Kashmiri. The
 rest, Marathi and Konkani included, use the full stop. The lists are in
-`ime/Punctuation.kt` and `VeenaKeyboard/Punctuation.swift` and must match.
+`data/Punctuation.kt` and `Shared/Punctuation.swift` and must match. The apps'
+own Dictate screens have the same row under the transcript, and a new-line key.
 
 A dictation ends in a space, so a closing mark tapped after one takes that
 space's place and puts it back after itself ("word. ", not "word ."). Over a

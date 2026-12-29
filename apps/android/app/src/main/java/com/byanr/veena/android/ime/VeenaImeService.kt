@@ -25,6 +25,8 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.byanr.veena.android.MainActivity
 import com.byanr.veena.android.VeenaApplication
+import com.byanr.veena.android.data.PUNCTUATION_CONTEXT
+import com.byanr.veena.android.data.replacesSpace
 import com.byanr.veena.android.ui.theme.VeenaTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch

@@ -1,6 +1,5 @@
-package com.byanr.veena.android.ime
+package com.byanr.veena.android.data
 
-import com.byanr.veena.android.data.LANGUAGES
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,5 +51,24 @@ class PunctuationTest {
         assertTrue(replacesSpace("\"", "he said \"hello "))
         assertFalse(replacesSpace("\"", "\"hello\" and "))
         assertFalse(replacesSpace("\"", "an \"odd line\nnext "))
+    }
+
+    @Test
+    fun dictationsAreSpacedApartExceptWhereALineOrPhraseOpens() {
+        assertTrue(needsSpaceAfter("word"))
+        assertTrue(needsSpaceAfter("word।"))
+        assertTrue(needsSpaceAfter("\"word\""))
+        for (text in listOf("", "word ", "word\n", "word (", "word \"")) {
+            assertFalse(text, needsSpaceAfter(text))
+        }
+    }
+
+    @Test
+    fun marksAreTypedAtTheCursorOrOverTheSelection() {
+        assertEquals("word।" to 5, typeMark("word", 4, 4, "।"))
+        assertEquals("word। " to 6, typeMark("word ", 5, 5, "।"))
+        assertEquals("one, two" to 5, typeMark("one two", 4, 4, ","))
+        assertEquals("one ," to 5, typeMark("one two", 4, 7, ","))
+        assertEquals("one\n two" to 4, typeMark("one two", 3, 3, "\n"))
     }
 }
