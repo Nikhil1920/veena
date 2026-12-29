@@ -27,6 +27,7 @@ class ComposingPreviewTest {
                 "deleteSurroundingText" -> true.also {
                     committed = committed.dropLast(args[0] as Int)
                 }
+                "beginBatchEdit", "endBatchEdit" -> true
                 else -> error("unexpected ${method.name}")
             }
         } as InputConnection
@@ -75,6 +76,22 @@ class ComposingPreviewTest {
         // Nothing shown: the field is left alone.
         preview.clear(field.connection)
         assertEquals("Hello ", field.text)
+    }
+
+    @Test
+    fun typingDuringADictationLandsBeforeThePreview() {
+        val field = Field("Hello ")
+        val preview = ComposingPreview()
+        preview.show(field.connection, "నమ")
+        preview.editBefore(field.connection) {
+            it.deleteSurroundingText(1, 0)
+            it.commitText(", ", 1)
+        }
+        assertEquals("Hello, నమ", field.text)
+        assertEquals("నమ", field.composing)
+
+        preview.commit(field.connection, "నమస్తే ")
+        assertEquals("Hello, నమస్తే ", field.text)
     }
 
     @Test

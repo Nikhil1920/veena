@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 /// The Veena keyboard: a voice-first panel (language, mic, globe, delete,
-/// space, return). Its dictation runs in the keyboard where it can and in
-/// the Veena app otherwise — see `KeyboardModel`.
+/// punctuation, space, return). Its dictation runs in the keyboard where it
+/// can and in the Veena app otherwise — see `KeyboardModel`.
 final class KeyboardViewController: UIInputViewController {
 
     private let model = KeyboardModel()
@@ -72,7 +72,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private static func height(for traits: UITraitCollection) -> CGFloat {
-        traits.verticalSizeClass == .compact ? 200 : 262
+        traits.verticalSizeClass == .compact ? 200 : 302
     }
 
     private static func label(for type: UIReturnKeyType?) -> String? {
@@ -94,6 +94,15 @@ final class KeyboardViewController: UIInputViewController {
 
     func deleteBackward() {
         textDocumentProxy.deleteBackward()
+    }
+
+    func insertPunctuation(_ mark: String) {
+        if Punctuation.replacesSpace(mark, textBefore: textDocumentProxy.documentContextBeforeInput ?? "") {
+            textDocumentProxy.deleteBackward()
+            textDocumentProxy.insertText(mark + " ")
+        } else {
+            textDocumentProxy.insertText(mark)
+        }
     }
 
     func insertSpace() {

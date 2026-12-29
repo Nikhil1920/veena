@@ -1,6 +1,7 @@
 package com.byanr.veena.android.ime
 
 import android.text.InputType
+import android.view.inputmethod.EditorInfo
 
 /**
  * True when [inputType] (an `EditorInfo.inputType` value) is a password-style
@@ -28,3 +29,20 @@ fun isSensitiveField(inputType: Int): Boolean {
  * and only the finished transcript is typed.
  */
 fun showsLiveText(inputType: Int): Boolean = inputType != InputType.TYPE_NULL
+
+/**
+ * The action the enter key performs (an `EditorInfo.IME_ACTION_*` value),
+ * going by the field's `imeOptions`; null when it is a plain enter key.
+ */
+fun enterAction(imeOptions: Int): Int? {
+    if (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return null
+    return when (val action = imeOptions and EditorInfo.IME_MASK_ACTION) {
+        EditorInfo.IME_ACTION_UNSPECIFIED, EditorInfo.IME_ACTION_NONE -> null
+        else -> action
+    }
+}
+
+/** True when a plain enter key adds a line; other fields get the key press. */
+fun takesNewLines(inputType: Int): Boolean =
+    inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+        inputType and (InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_IME_MULTI_LINE) != 0

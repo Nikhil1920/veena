@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -53,6 +54,9 @@ open class VeenaImeService :
 
     /** True while the focused field is password-style; the mic must stay off. */
     private val sensitiveField = MutableStateFlow(false)
+
+    /** What the enter key does in the focused field; null for a plain enter. */
+    private val enterKeyAction = MutableStateFlow<Int?>(null)
 
     /** The text of the dictation in progress, as the focused field shows it. */
     private val preview = ComposingPreview()
@@ -121,10 +125,15 @@ open class VeenaImeService :
             VeenaTheme {
                 val sensitive by sensitiveField.collectAsState()
                 val autoStart by autoStartPending.collectAsState()
+                val enterAction by enterKeyAction.collectAsState()
                 VeenaKeyboardView(
                     imeSession = imeSession,
                     sensitiveField = sensitive,
+                    enterAction = enterAction,
                     onBackspace = ::deleteBackward,
+                    onPunctuation = ::typePunctuation,
+                    onSpace = ::typeSpace,
+                    onEnter = ::pressEnter,
                     onSwitchKeyboard = if (isVoiceInput) ::returnToPreviousKeyboard else ::switchToNextKeyboard,
                     onOpenVeena = ::openVeena,
                     onCommit = ::commitDictation,
@@ -163,6 +172,7 @@ open class VeenaImeService :
     override fun onStartInputView(editorInfo: EditorInfo, restarting: Boolean) {
         super.onStartInputView(editorInfo, restarting)
         sensitiveField.value = isSensitiveField(editorInfo.inputType)
+        enterKeyAction.value = enterAction(editorInfo.imeOptions)
         if (isVoiceInput && !restarting) autoStartPending.value = true
     }
 
@@ -183,6 +193,43 @@ open class VeenaImeService :
 
     private fun deleteBackward() {
         currentInputConnection?.deleteSurroundingText(1, 0)
+    }
+
+    private fun typePunctuation(mark: String) {
+        preview.editBefore(currentInputConnection ?: return) { connection ->
+            // A password is typed exactly as tapped, and never read.
+            val movesUp = !sensitiveField.value && replacesSpace(
+                mark,
+                connection.getTextBeforeCursor(PUNCTUATION_CONTEXT, 0)?.toString().orEmpty(),
+            )
+            if (movesUp) {
+                connection.deleteSurroundingText(1, 0)
+                connection.commitText("$mark ", 1)
+            } else {
+                connection.commitText(mark, 1)
+            }
+        }
+    }
+
+    private fun typeSpace() {
+        preview.editBefore(currentInputConnection ?: return) { it.commitText(" ", 1) }
+    }
+
+    private fun pressEnter() {
+        val connection = currentInputConnection ?: return
+        val editorInfo = currentInputEditorInfo ?: return
+        val action = enterAction(editorInfo.imeOptions)
+        if (action == null && takesNewLines(editorInfo.inputType)) {
+            preview.editBefore(connection) { it.commitText("\n", 1) }
+            return
+        }
+        // A send or search must not take the unfinished dictation with it.
+        preview.clear(connection)
+        if (action != null) {
+            connection.performEditorAction(action)
+        } else {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        }
     }
 
     private fun commitDictation(text: String) {

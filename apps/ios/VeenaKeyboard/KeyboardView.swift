@@ -1,9 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// The keyboard panel. Mirrors the Android voice keyboard: a language chip on
-/// top, a large mic between the globe and delete keys, and a space/return row
-/// so short edits don't need another keyboard.
+/// The keyboard panel. Mirrors veena-android's VeenaKeyboardView: a language
+/// chip on top, a large mic between the globe and delete keys, then a
+/// punctuation row for the language and a space/return row, so finishing off
+/// a dictation doesn't need another keyboard.
 struct KeyboardRootView: View {
     let model: KeyboardModel
     unowned let controller: KeyboardViewController
@@ -20,8 +21,26 @@ struct KeyboardRootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             micRow
                 .frame(height: compact ? 60 : 80)
-            bottomRow
-                .frame(height: compact ? 36 : 42)
+            if compact {
+                // A phone on its side has little height to give, but room for
+                // all the small keys in one row.
+                HStack(spacing: 4) {
+                    punctuationKeys(width: 34)
+                    spaceKey
+                    returnKey(width: 72)
+                }
+                .frame(height: 36)
+            } else {
+                HStack(spacing: 4) {
+                    punctuationKeys(width: nil)
+                }
+                .frame(height: 42)
+                HStack(spacing: 6) {
+                    spaceKey
+                    returnKey(width: 92)
+                }
+                .frame(height: 42)
+            }
         }
         .padding(.horizontal, 6)
         .padding(.top, 6)
@@ -129,22 +148,35 @@ struct KeyboardRootView: View {
         }
     }
 
-    // MARK: Space / return
+    // MARK: Punctuation, space, return
 
-    private var bottomRow: some View {
-        HStack(spacing: 6) {
-            KeyButton(fill: KeyColors.letter, action: { [unowned controller] in controller.insertSpace() }) {
-                Text("space").font(.system(size: 15))
+    /// Shares the row equally when `width` is nil.
+    private func punctuationKeys(width: CGFloat?) -> some View {
+        ForEach(Punctuation.keys(forLanguage: model.languageCode)) { key in
+            KeyButton(fill: KeyColors.letter, action: { [unowned controller] in controller.insertPunctuation(key.mark) }) {
+                Text(key.mark).font(.system(size: 20))
             }
-            KeyButton(fill: KeyColors.special, action: { [unowned controller] in controller.insertReturn() }) {
-                if let label = model.returnKeyLabel {
-                    Text(label).font(.system(size: 15))
-                } else {
-                    Image(systemName: "return").font(.system(size: 17))
-                }
-            }
-            .frame(width: 92)
+            .frame(width: width)
+            .accessibilityLabel(key.name)
         }
+    }
+
+    private var spaceKey: some View {
+        KeyButton(fill: KeyColors.letter, action: { [unowned controller] in controller.insertSpace() }) {
+            Text("space").font(.system(size: 15))
+        }
+    }
+
+    private func returnKey(width: CGFloat) -> some View {
+        KeyButton(fill: KeyColors.special, action: { [unowned controller] in controller.insertReturn() }) {
+            if let label = model.returnKeyLabel {
+                Text(label).font(.system(size: 15))
+            } else {
+                Image(systemName: "return").font(.system(size: 17))
+            }
+        }
+        .frame(width: width)
+        .accessibilityLabel(model.returnKeyLabel ?? "New line")
     }
 }
 

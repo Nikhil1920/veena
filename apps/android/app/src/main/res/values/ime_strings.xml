@@ -5,6 +5,14 @@
     <string name="ime_back_to_keyboard">Back to your keyboard</string>
     <string name="ime_mic">Microphone</string>
     <string name="ime_backspace">Backspace</string>
+    <string name="ime_space">space</string>
+    <string name="ime_new_line">New line</string>
+    <string name="ime_enter_go">Go</string>
+    <string name="ime_enter_search">Search</string>
+    <string name="ime_enter_send">Send</string>
+    <string name="ime_enter_next">Next</string>
+    <string name="ime_enter_previous">Previous</string>
+    <string name="ime_enter_done">Done</string>
     <string name="ime_switch_keyboard">Switch to next keyboard</string>
     <string name="ime_open_settings">Veena settings</string>
     <string name="ime_open_veena">Open Veena</string>

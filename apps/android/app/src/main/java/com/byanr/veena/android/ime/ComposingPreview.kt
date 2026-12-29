@@ -41,6 +41,22 @@ class ComposingPreview {
         shown = null
     }
 
+    /**
+     * Makes [edit] to the text before the preview. Editing with the preview
+     * in place would replace it, because it is the field's composing text.
+     */
+    fun editBefore(connection: InputConnection, edit: (InputConnection) -> Unit) {
+        val held = shown
+        connection.beginBatchEdit()
+        try {
+            clear(connection)
+            edit(connection)
+            if (held != null) show(connection, held)
+        } finally {
+            connection.endBatchEdit()
+        }
+    }
+
     fun onInputRestarted() {
         if (shown != null) detached = true
     }
